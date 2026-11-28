@@ -614,7 +614,7 @@ export async function apiAdminReport(period: 'daily' | 'weekly' | 'monthly'): Pr
 }
 
 export async function apiAdminExportReport(
-  kind: 'deposits' | 'withdrawals' | 'customers' | 'commissions' | 'plan-sales',
+  kind: 'deposits' | 'withdrawals' | 'customers' | 'commissions' | 'plan-sales' | 'welfare-sales',
   period: 'daily' | 'weekly' | 'monthly'
 ): Promise<{ kind: string; period: string; from: string; items: Record<string, unknown>[] }> {
   return apiRequest(`/admin/reports/export?kind=${kind}&period=${period}`);
