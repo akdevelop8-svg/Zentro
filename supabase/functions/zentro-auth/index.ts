@@ -363,9 +363,23 @@ async function getPaymentSettings() {
     if (reread.error) throw reread.error;
     data = reread.data;
   }
+  const controls = await getPlatformControls();
   return {
     ...settingsFromRow(data as Record<string, unknown>),
-    ...await getPlatformControls()
+    depositsEnabled: controls.depositsEnabled,
+    withdrawalsEnabled: controls.withdrawalsEnabled,
+    giftCodesEnabled: controls.giftCodesEnabled,
+    dailyCheckInEnabled: controls.dailyCheckInEnabled,
+    registrationBonusEnabled: controls.registrationBonusEnabled,
+    commissionsEnabled: controls.commissionsEnabled,
+    registrationEnabled: controls.registrationEnabled,
+    maintenanceMode: controls.maintenanceMode,
+    maintenanceMessage: controls.maintenanceMessage,
+    announcementEnabled: controls.announcementEnabled,
+    announcementTitle: controls.announcementTitle,
+    announcementMessage: controls.announcementMessage,
+    enabledVipPlans: controls.vipPlans,
+    enabledWelfarePlans: controls.welfarePlans
   };
 }
 async function getAuth(req: Request) {
@@ -476,8 +490,8 @@ async function getCustomerProfile(userId: string) {
     activities: (activityRes.data || []).map((a) => ({ id: a.id, action: a.action, planTier: a.plan_tier, status: a.status, timestamp: a.created_at })),
     teamMembers,
     paymentSettings: settings,
-    vipPlans: VIP_PLANS.filter((plan) => settings.vipPlans?.[plan.id] !== false),
-    welfarePlans: WELFARE_PLANS.filter((plan) => settings.welfarePlans?.[plan.id] !== false),
+    vipPlans: VIP_PLANS.filter((plan) => settings.enabledVipPlans?.[plan.id] !== false),
+    welfarePlans: WELFARE_PLANS.filter((plan) => settings.enabledWelfarePlans?.[plan.id] !== false),
   };
 }
 
