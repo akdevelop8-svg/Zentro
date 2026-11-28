@@ -287,6 +287,63 @@ function settingsFromRow(row: Record<string, unknown>) {
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };
 }
+const DEFAULT_PLATFORM_CONTROLS = {
+  vipPlans: { "vip-1": true, "vip-2": true, "vip-3": true, "vip-4": true, "vip-5": true, "vip-6": true },
+  welfarePlans: { "welfare-1": true, "welfare-2": true, "welfare-3": true, "welfare-4": true, "welfare-5": true },
+  depositsEnabled: true,
+  withdrawalsEnabled: true,
+  giftCodesEnabled: true,
+  dailyCheckInEnabled: true,
+  registrationBonusEnabled: true,
+  commissionsEnabled: true,
+  registrationEnabled: true,
+  maintenanceMode: false,
+  maintenanceMessage: "ZENTRO is temporarily undergoing maintenance. Please check back soon.",
+  announcementEnabled: false,
+  announcementTitle: "ZENTRO Announcement",
+  announcementMessage: ""
+};
+
+const ADMIN_PERMISSION_CATALOG = [
+  { key: "dashboard.view", label: "View dashboard and notifications" },
+  { key: "customers.view", label: "View customers and profiles" },
+  { key: "customers.manage", label: "Suspend or activate customers" },
+  { key: "deposits.view", label: "View deposit requests" },
+  { key: "deposits.review", label: "Approve or reject deposits" },
+  { key: "withdrawals.view", label: "View withdrawal requests" },
+  { key: "withdrawals.review", label: "Approve, process, or reject withdrawals" },
+  { key: "feedback.view", label: "View customer feedback" },
+  { key: "feedback.manage", label: "Reply to and resolve feedback" },
+  { key: "broadcasts.view", label: "View broadcast history" },
+  { key: "broadcasts.manage", label: "Send broadcasts" },
+  { key: "settings.view", label: "View payment settings" },
+  { key: "settings.manage", label: "Change payment settings" },
+  { key: "gift_codes.view", label: "View gift codes" },
+  { key: "gift_codes.manage", label: "Create and revoke gift codes" },
+  { key: "controls.view", label: "View platform control center" },
+  { key: "controls.manage", label: "Change platform controls" },
+  { key: "audit.view", label: "View audit history" }
+];
+
+async function getPlatformControls() {
+  const { data, error } = await db.from("admin_control_settings")
+    .select("controls").eq("id", "global").maybeSingle();
+  if (error) throw error;
+  const stored = data?.controls && typeof data.controls === "object" && !Array.isArray(data.controls)
+    ? data.controls as Record<string, unknown>
+    : {};
+  const vipPlans = stored.vipPlans && typeof stored.vipPlans === "object" && !Array.isArray(stored.vipPlans)
+    ? stored.vipPlans as Record<string, unknown> : {};
+  const welfarePlans = stored.welfarePlans && typeof stored.welfarePlans === "object" && !Array.isArray(stored.welfarePlans)
+    ? stored.welfarePlans as Record<string, unknown> : {};
+  return {
+    ...DEFAULT_PLATFORM_CONTROLS,
+    ...stored,
+    vipPlans: { ...DEFAULT_PLATFORM_CONTROLS.vipPlans, ...vipPlans },
+    welfarePlans: { ...DEFAULT_PLATFORM_CONTROLS.welfarePlans, ...welfarePlans }
+  };
+}
+
 async function getPaymentSettings() {
   let { data, error } = await db.from("payment_settings").select("*").eq("id", "default").maybeSingle();
   if (error) throw error;
@@ -306,7 +363,10 @@ async function getPaymentSettings() {
     if (reread.error) throw reread.error;
     data = reread.data;
   }
-  return settingsFromRow(data as Record<string, unknown>);
+  return {
+    ...settingsFromRow(data as Record<string, unknown>),
+    ...await getPlatformControls()
+  };
 }
 async function getAuth(req: Request) {
   const bearer = req.headers.get("authorization");
@@ -314,10 +374,40 @@ async function getAuth(req: Request) {
   if (!token) return null;
   const payload = await verifyToken(token);
   if (!payload) return null;
-  if (payload.role === "admin") return payload;
+  if (payload.role === "admin") {
+    if (payload.userId === "admin-1") return payload;
+    const { data: staff, error: staffError } = await db.from("admin_staff")
+      .select("id,is_active").eq("id", payload.userId).maybeSingle();
+    if (staffError || !staff || !staff.is_active) return null;
+    return payload;
+  }
   const { data: user, error } = await db.from("users").select("id,status").eq("id", payload.userId).maybeSingle();
   if (error || !user || user.status === "Suspended") return null;
   return payload;
+}
+function isSuperAdmin(auth: { userId: string; role: string }) {
+  return auth.role === "admin" && auth.userId === "admin-1";
+}
+async function hasAdminPermission(auth: { userId: string; role: string }, permission: string): Promise<boolean> {
+  if (isSuperAdmin(auth)) return true;
+  const { data, error } = await db.from("admin_staff")
+    .select("permissions,is_active").eq("id", auth.userId).maybeSingle();
+  if (error) throw error;
+  return Boolean(data?.is_active && Array.isArray(data.permissions) && data.permissions.includes(permission));
+}
+function adminPermissionForRoute(route: string, method: string): string {
+  if (route === "/admin/notifications" || route === "/admin/notifications/read" || route === "/admin/overview") return "dashboard.view";
+  if (route.startsWith("/admin/staff")) return "admins.manage";
+  if (route === "/admin/control-center") return method === "GET" ? "controls.view" : "controls.manage";
+  if (route === "/admin/customers" || route.startsWith("/admin/customers/")) return method === "GET" ? "customers.view" : "customers.manage";
+  if (route === "/admin/deposits" || route.startsWith("/admin/deposits/")) return method === "GET" ? "deposits.view" : "deposits.review";
+  if (route === "/admin/withdrawals" || route.startsWith("/admin/withdrawals/")) return method === "GET" ? "withdrawals.view" : "withdrawals.review";
+  if (route === "/admin/feedback" || route.startsWith("/admin/feedback/")) return method === "GET" ? "feedback.view" : "feedback.manage";
+  if (route === "/admin/broadcasts") return method === "GET" ? "broadcasts.view" : "broadcasts.manage";
+  if (route === "/admin/payment-settings") return method === "GET" ? "settings.view" : "settings.manage";
+  if (route === "/admin/gift-codes" || route.startsWith("/admin/gift-codes/")) return method === "GET" ? "gift_codes.view" : "gift_codes.manage";
+  if (route === "/admin/audit-logs") return "audit.view";
+  return "dashboard.view";
 }
 async function getCustomerProfile(userId: string) {
   const { data: user, error: userError } = await db.from("users").select("*").eq("id", userId).maybeSingle();
