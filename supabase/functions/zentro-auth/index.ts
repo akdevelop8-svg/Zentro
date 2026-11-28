@@ -912,13 +912,32 @@ async function handle(req: Request): Promise<Response> {
     return json({ ok: true, id }, 201);
   }
 
-  // All administrative data routes require a signed administrator session.
+  // All administrative routes require a signed-in admin and server-checked permissions.
   if (route.startsWith("/admin/")) {
     const auth = await getAuth(req);
     if (!auth) return json({ error: "Administrator authentication required." }, 401);
     if (auth.role !== "admin") return json({ error: "Administrator access required." }, 403);
     if (method !== "GET" && !isAllowedAppRequest(req)) {
       return json({ error: "Administrative changes are available only from an approved ZENTRO application domain." }, 403);
+    }
+    const requiredPermission = adminPermissionForRoute(route, method);
+    if (!(await hasAdminPermission(auth, requiredPermission))) {
+      return json({ error: "Your Staff Admin account does not have permission for this action." }, 403);
+    }
+    if (route.startsWith("/admin/staff") && !isSuperAdmin(auth)) {
+      return json({ error: "Only the Super Admin can manage Staff Admin accounts." }, 403);
+    }
+  }
+
+  // Maintenance mode keeps the admin console and login/session recovery available.
+  if (!route.startsWith("/admin/") &&
+      !["/auth/login", "/auth/session", "/auth/logout", "/payment-settings"].includes(route)) {
+    const controls = await getPlatformControls();
+    if (controls.maintenanceMode) {
+      const session = await getAuth(req);
+      if (session?.role !== "admin") {
+        return json({ error: String(controls.maintenanceMessage || "ZENTRO is temporarily under maintenance.") }, 503);
+      }
     }
   }
 
