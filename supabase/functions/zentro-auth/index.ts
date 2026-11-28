@@ -322,7 +322,18 @@ const ADMIN_PERMISSION_CATALOG = [
   { key: "gift_codes.manage", label: "Create and revoke gift codes" },
   { key: "controls.view", label: "View platform control center" },
   { key: "controls.manage", label: "Change platform controls" },
-  { key: "audit.view", label: "View audit history" }
+  { key: "audit.view", label: "View audit history" },
+  { key: "plans.view", label: "View and manage plan catalogue" },
+  { key: "plans.manage", label: "Create, edit, and deactivate plans (including existing purchases)" },
+  { key: "operations.view", label: "View transaction limits, schedules, and controls" },
+  { key: "operations.manage", label: "Manage transaction limits, schedules, and announcements" },
+  { key: "transactions.view", label: "View flagged transactions" },
+  { key: "transactions.flag", label: "Flag and review suspicious transactions" },
+  { key: "reports.view", label: "View and export financial and customer reports" },
+  { key: "wallet.view", label: "View customer wallet ledger" },
+  { key: "wallet.adjust", label: "Adjust customer wallet (Super Admin only)" },
+  { key: "security.view", label: "View administrator sessions and login history" },
+  { key: "security.manage", label: "Revoke administrator sessions (Super Admin only)" }
 ];
 
 async function getPlatformControls() {
@@ -336,9 +347,21 @@ async function getPlatformControls() {
     ? stored.vipPlans as Record<string, unknown> : {};
   const welfarePlans = stored.welfarePlans && typeof stored.welfarePlans === "object" && !Array.isArray(stored.welfarePlans)
     ? stored.welfarePlans as Record<string, unknown> : {};
+  const now = Date.now();
+  const maintenanceStart = stored.maintenanceStartAt ? Date.parse(String(stored.maintenanceStartAt)) : NaN;
+  const maintenanceEnd = stored.maintenanceEndAt ? Date.parse(String(stored.maintenanceEndAt)) : NaN;
+  const scheduledMaintenance = Number.isFinite(maintenanceStart) && Number.isFinite(maintenanceEnd) &&
+    maintenanceStart <= now && now < maintenanceEnd;
+  const announcementStart = stored.announcementStartAt ? Date.parse(String(stored.announcementStartAt)) : NaN;
+  const announcementEnd = stored.announcementEndAt ? Date.parse(String(stored.announcementEndAt)) : NaN;
+  const announcementInWindow =
+    (!Number.isFinite(announcementStart) || now >= announcementStart) &&
+    (!Number.isFinite(announcementEnd) || now < announcementEnd);
   return {
     ...DEFAULT_PLATFORM_CONTROLS,
     ...stored,
+    maintenanceMode: Boolean(stored.maintenanceMode || scheduledMaintenance),
+    announcementEnabled: Boolean(stored.announcementEnabled && announcementInWindow),
     vipPlans: { ...DEFAULT_PLATFORM_CONTROLS.vipPlans, ...vipPlans },
     welfarePlans: { ...DEFAULT_PLATFORM_CONTROLS.welfarePlans, ...welfarePlans }
   };
@@ -421,8 +444,35 @@ function adminPermissionForRoute(route: string, method: string): string {
   if (route === "/admin/payment-settings") return method === "GET" ? "settings.view" : "settings.manage";
   if (route === "/admin/gift-codes" || route.startsWith("/admin/gift-codes/")) return method === "GET" ? "gift_codes.view" : "gift_codes.manage";
   if (route === "/admin/audit-logs") return "audit.view";
+  if (route === "/admin/plans" || route.startsWith("/admin/plans/")) return method === "GET" ? "plans.view" : "plans.manage";
+  if (route === "/admin/operations/settings") return method === "GET" ? "operations.view" : "operations.manage";
+  if (route === "/admin/transactions/flags" || route.startsWith("/admin/transactions/flags/")) return method === "GET" ? "transactions.view" : "transactions.flag";
+  if (route === "/admin/reports" || route === "/admin/reports/export") return "reports.view";
+  if (route === "/admin/wallet/transactions") return "wallet.view";
+  if (route === "/admin/wallet/adjustments") return "wallet.adjust";
+  if (route === "/admin/security/sessions" || route.startsWith("/admin/security/sessions/")) return method === "GET" ? "security.view" : "security.manage";
   return "dashboard.view";
 }
+async function getPlanCatalog() {
+  const { data, error } = await db.from("admin_plan_catalog")
+    .select("id,plan_type,name,tier,level,label,investment_etb,daily_income_etb,duration_days,is_active,sort_order")
+    .order("sort_order", { ascending: true }).order("created_at", { ascending: true });
+  if (error) throw error;
+  const rows = data || [];
+  return {
+    vipPlans: rows.filter((p) => p.plan_type === "vip").map((p) => ({
+      id: p.id, tier: p.tier || p.name, level: Number(p.level || 1), label: p.label || p.name,
+      investmentEtb: Number(p.investment_etb), dailyIncomeEtb: Number(p.daily_income_etb),
+      cycleDays: Number(p.duration_days), isActive: Boolean(p.is_active)
+    })),
+    welfarePlans: rows.filter((p) => p.plan_type === "welfare").map((p) => ({
+      id: p.id, name: p.name, investmentEtb: Number(p.investment_etb),
+      dailyAmountEtb: Number(p.daily_income_etb), durationDays: Number(p.duration_days),
+      isActive: Boolean(p.is_active)
+    }))
+  };
+}
+
 async function getCustomerProfile(userId: string) {
   const { data: user, error: userError } = await db.from("users").select("*").eq("id", userId).maybeSingle();
   if (userError) throw userError;
@@ -462,7 +512,7 @@ async function getCustomerProfile(userId: string) {
     ...level2.map((member) => ({ id: member.id, name: member.name, phone: member.phone, registeredAt: member.created_at, tier: plansByUser.get(member.id) || "Member", level: 2, invitedBy: "Team" })),
     ...level3.map((member) => ({ id: member.id, name: member.name, phone: member.phone, registeredAt: member.created_at, tier: plansByUser.get(member.id) || "Member", level: 3, invitedBy: "Team" })),
   ];
-  const settings = await getPaymentSettings();
+  const [settings, planCatalog] = await Promise.all([getPaymentSettings(), getPlanCatalog()]);
   return {
     user: {
       id: user.id, name: user.name, phone: user.phone, role: "customer", status: user.status,
@@ -490,9 +540,17 @@ async function getCustomerProfile(userId: string) {
     activities: (activityRes.data || []).map((a) => ({ id: a.id, action: a.action, planTier: a.plan_tier, status: a.status, timestamp: a.created_at })),
     teamMembers,
     paymentSettings: settings,
-    vipPlans: VIP_PLANS.filter((plan) => settings.enabledVipPlans?.[plan.id] !== false),
-    welfarePlans: WELFARE_PLANS.filter((plan) => settings.enabledWelfarePlans?.[plan.id] !== false),
+    vipPlans: planCatalog.vipPlans.filter((plan) => plan.isActive && settings.enabledVipPlans?.[plan.id] !== false),
+    welfarePlans: planCatalog.welfarePlans.filter((plan) => plan.isActive && settings.enabledWelfarePlans?.[plan.id] !== false),
   };
+}
+
+function authSessionIdForRequest(req: Request): string | null {
+  const bearer = req.headers.get("authorization");
+  const token = bearer?.startsWith("Bearer ") ? bearer.slice(7).trim() : parseCookie(req.headers.get("cookie"), SESSION_COOKIE);
+  if (!token) return null;
+  // Session id is verified by the normal auth middleware; this helper only labels a returned session row.
+  return null;
 }
 
 async function handle(req: Request): Promise<Response> {
@@ -504,6 +562,16 @@ async function handle(req: Request): Promise<Response> {
   }
   const knownSuffixes = [
     "/admin/payment-settings",
+    "/admin/control-center",
+    "/admin/operations/settings",
+    "/admin/transactions/flags",
+    "/admin/reports/export",
+    "/admin/reports",
+    "/admin/wallet/transactions",
+    "/admin/wallet/adjustments",
+    "/admin/security/sessions",
+    "/admin/plans",
+    "/announcement-image",
     "/auth/admin-bootstrap-status",
     "/auth/admin-bootstrap",
     "/auth/session",
@@ -538,12 +606,22 @@ async function handle(req: Request): Promise<Response> {
   console.log("ZENTRO_API_ROUTE", JSON.stringify({ method, originalPath, route }));
 
   if (method === "GET" && route === "/payment-settings") {
-    const settings = await getPaymentSettings();
+    const [settings, planCatalog] = await Promise.all([getPaymentSettings(), getPlanCatalog()]);
     return json({
       ...settings,
-      vipPlans: VIP_PLANS.filter((plan) => settings.enabledVipPlans?.[plan.id] !== false),
-      welfarePlans: WELFARE_PLANS.filter((plan) => settings.enabledWelfarePlans?.[plan.id] !== false)
+      announcementImageUrl: settings.announcementImageFilename && settings.announcementEnabled ? "/api/announcement-image" : null,
+      vipPlans: planCatalog.vipPlans.filter((plan) => plan.isActive && settings.enabledVipPlans?.[plan.id] !== false).map(({ isActive, ...plan }) => plan),
+      welfarePlans: planCatalog.welfarePlans.filter((plan) => plan.isActive && settings.enabledWelfarePlans?.[plan.id] !== false).map(({ isActive, ...plan }) => plan)
     });
+  }
+  if (method === "GET" && route === "/announcement-image") {
+    const controls = await getPlatformControls();
+    const filename = typeof controls.announcementImageFilename === "string" ? controls.announcementImageFilename : "";
+    if (!controls.announcementEnabled || !/^[a-f0-9-]{36}\.(?:jpg|png|webp)$/.test(filename)) return json({ error: "Announcement image not found." }, 404);
+    const { data: file, error } = await db.storage.from("zentro-broadcasts").download(filename);
+    if (error || !file) return json({ error: "Announcement image not found." }, 404);
+    const mime = file.type && ["image/jpeg","image/png","image/webp"].includes(file.type) ? file.type : "application/octet-stream";
+    return new Response(file, { status: 200, headers: { "content-type": mime, "cache-control": "public, max-age=60", "x-content-type-options": "nosniff" } });
   }
   if (method === "GET" && route === "/auth/admin-bootstrap-status") {
     const { data, error } = await db.from("app_secrets").select("key").eq("key", "admin_password_hash").maybeSingle();
@@ -792,6 +870,18 @@ async function handle(req: Request): Promise<Response> {
     const settings = await getPaymentSettings();
     if (!settings.depositsEnabled) return json({ error: "Deposits are temporarily disabled by ZENTRO Admin." }, 503);
     if (!Number.isFinite(amountEtb) || Math.abs(amountEtb * 100 - Math.round(amountEtb * 100)) > 0.000001 || amountEtb < settings.minRechargeEtb || amountEtb > 1000000) return json({ error: "Deposit amount must use at most 2 decimal places and be within the allowed limit." }, 400);
+    const platformControls = await getPlatformControls();
+    const maxPerDeposit = Number(platformControls.maxDepositPerTransactionEtb || 0);
+    const dailyDepositLimit = Number(platformControls.dailyDepositLimitEtb || 0);
+    if (maxPerDeposit > 0 && amountEtb > maxPerDeposit) return json({ error: "This deposit exceeds the maximum allowed per transaction." }, 400);
+    if (dailyDepositLimit > 0) {
+      const dayStart = new Date(); dayStart.setUTCHours(0,0,0,0);
+      const { data: todayDeposits, error: dailyDepositError } = await db.from("deposit_requests")
+        .select("amount_etb").eq("user_id", auth.userId).gte("created_at", dayStart.toISOString());
+      if (dailyDepositError) throw dailyDepositError;
+      const usedToday = (todayDeposits || []).reduce((sum, item) => sum + Number(item.amount_etb || 0), 0);
+      if (usedToday + amountEtb > dailyDepositLimit) return json({ error: "This deposit would exceed your daily deposit limit." }, 400);
+    }
     if (!/^[A-Z0-9-]{5,64}$/.test(referenceCode)) return json({ error: "Enter a valid bank transaction reference." }, 400);
     const methods = settings.depositMethods as Array<Record<string, unknown>>;
     const selected = methods.find((m) => m.id === paymentMethodId && m.enabled === true);
@@ -857,6 +947,18 @@ async function handle(req: Request): Promise<Response> {
     const settings = await getPaymentSettings();
     if (!settings.withdrawalsEnabled) return json({ error: "Withdrawals are temporarily disabled by ZENTRO Admin." }, 503);
     if (!Number.isFinite(amountEtb) || Math.abs(amountEtb * 100 - Math.round(amountEtb * 100)) > 0.000001 || amountEtb < settings.minWithdrawalEtb || amountEtb > 1000000) return json({ error: "Withdrawal amount must use at most 2 decimal places and be within the allowed limit." }, 400);
+    const platformControls = await getPlatformControls();
+    const maxPerWithdrawal = Number(platformControls.maxWithdrawalPerTransactionEtb || 0);
+    const dailyWithdrawalLimit = Number(platformControls.dailyWithdrawalLimitEtb || 0);
+    if (maxPerWithdrawal > 0 && amountEtb > maxPerWithdrawal) return json({ error: "This withdrawal exceeds the maximum allowed per transaction." }, 400);
+    if (dailyWithdrawalLimit > 0) {
+      const dayStart = new Date(); dayStart.setUTCHours(0,0,0,0);
+      const { data: todayWithdrawals, error: dailyWithdrawalError } = await db.from("withdrawal_requests")
+        .select("amount_etb,status").eq("user_id", auth.userId).gte("created_at", dayStart.toISOString()).neq("status", "Rejected");
+      if (dailyWithdrawalError) throw dailyWithdrawalError;
+      const usedToday = (todayWithdrawals || []).reduce((sum, item) => sum + Number(item.amount_etb || 0), 0);
+      if (usedToday + amountEtb > dailyWithdrawalLimit) return json({ error: "This withdrawal would exceed your daily withdrawal limit." }, 400);
+    }
     if (!Number.isFinite(settings.withdrawalFeePercent) || settings.withdrawalFeePercent < 0 || settings.withdrawalFeePercent >= 100) return json({ error: "Withdrawal fee settings are invalid. Contact Admin." }, 503);
     if (settings.enforceWithdrawalHours) {
       const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Addis_Ababa", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
@@ -949,6 +1051,9 @@ async function handle(req: Request): Promise<Response> {
     if (route.startsWith("/admin/staff") && !isSuperAdmin(auth)) {
       return json({ error: "Only the Super Admin can manage Staff Admin accounts." }, 403);
     }
+    if ((route.startsWith("/admin/wallet/adjustments") || route.startsWith("/admin/security/sessions")) && !isSuperAdmin(auth)) {
+      return json({ error: "Only the Super Admin can perform this action." }, 403);
+    }
   }
 
   // Maintenance mode keeps the admin console and login/session recovery available.
@@ -964,10 +1069,9 @@ async function handle(req: Request): Promise<Response> {
   }
 
   if (route === "/admin/control-center" && method === "GET") {
-    const controls = await getPlatformControls();
-    const paymentSettings = await getPaymentSettings();
+    const [controls, paymentSettings, planCatalog] = await Promise.all([getPlatformControls(), getPaymentSettings(), getPlanCatalog()]);
     return json({
-      controls, paymentSettings, vipPlans: VIP_PLANS, welfarePlans: WELFARE_PLANS,
+      controls, paymentSettings, vipPlans: planCatalog.vipPlans, welfarePlans: planCatalog.welfarePlans,
       permissionCatalog: ADMIN_PERMISSION_CATALOG
     });
   }
@@ -1070,8 +1174,9 @@ async function handle(req: Request): Promise<Response> {
     if (auditError) throw auditError;
     const controls = await getPlatformControls();
     const paymentSettings = await getPaymentSettings();
+    const planCatalog = await getPlanCatalog();
     return json({
-      ok: true, controls, paymentSettings, vipPlans: VIP_PLANS, welfarePlans: WELFARE_PLANS,
+      ok: true, controls, paymentSettings, vipPlans: planCatalog.vipPlans, welfarePlans: planCatalog.welfarePlans,
       permissionCatalog: ADMIN_PERMISSION_CATALOG
     });
   }
@@ -1304,8 +1409,13 @@ async function handle(req: Request): Promise<Response> {
       db.from("feedback_messages").select("id,category,subject,message,status,admin_reply,replied_at,created_at").eq("user_id", customerId).order("created_at", { ascending: false }),
       db.from("activities").select("id,action,plan_tier,status,created_at").eq("user_id", customerId).order("created_at", { ascending: false }).limit(50),
       db.from("users").select("id,name,phone,invitation_code,invited_by_code,created_at").eq("role", "customer"),
+      db.from("wallet_transactions").select("id,transaction_type,amount_etb,balance_before_etb,balance_after_etb,reference_id,status,details,created_at").eq("user_id", customerId).order("created_at", { ascending: false }).limit(100),
     ]);
     for (const r of [userRes,depositsRes,withdrawalsRes,plansRes,checkRes,feedbackRes,activitiesRes,membersRes]) if (r.error) throw r.error;
+    const { data: walletRows, error: walletError } = await db.from("wallet_transactions")
+      .select("id,transaction_type,amount_etb,balance_before_etb,balance_after_etb,reference_id,status,details,created_at")
+      .eq("user_id", customerId).order("created_at", { ascending: false }).limit(100);
+    if (walletError) throw walletError;
     const u = userRes.data;
     if (!u) return json({ error: "Customer not found." }, 404);
     const inviter = u.invited_by_code ? (membersRes.data || []).find((m) => m.invitation_code === u.invited_by_code) : null;
@@ -1353,6 +1463,11 @@ async function handle(req: Request): Promise<Response> {
         id: a.id, action: a.action, planTier: a.plan_tier, status: a.status, timestamp: a.created_at
       })),
       team,
+      walletTransactions: (walletRows || []).map((t) => ({
+        id: t.id, type: t.transaction_type, amountEtb: Number(t.amount_etb),
+        balanceBeforeEtb: Number(t.balance_before_etb), balanceAfterEtb: Number(t.balance_after_etb),
+        referenceId: t.reference_id, status: t.status, details: t.details, createdAt: t.created_at
+      })),
     });
   }
 
@@ -1420,6 +1535,14 @@ async function handle(req: Request): Promise<Response> {
   if (method === "POST" && depositActionMatch) {
     const depositId = decodeURIComponent(depositActionMatch[1]);
     if (depositActionMatch[2] === "approve") {
+      const controls = await getPlatformControls();
+      const threshold = Number(controls.highValueApprovalThresholdEtb || 0);
+      if (threshold > 0) {
+        const { data: deposit, error: depositLookupError } = await db.from("deposit_requests").select("amount_etb").eq("id", depositId).maybeSingle();
+        if (depositLookupError) throw depositLookupError;
+        const adminAuth = await getAuth(req);
+        if (deposit && Number(deposit.amount_etb) >= threshold && (!adminAuth || !isSuperAdmin(adminAuth))) return json({ error: "High-value deposits require Super Admin approval." }, 403);
+      }
       const { error } = await db.rpc("zentro_approve_deposit", { p_deposit_id: depositId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
@@ -1436,11 +1559,27 @@ async function handle(req: Request): Promise<Response> {
   if (method === "POST" && withdrawalActionMatch) {
     const withdrawalId = decodeURIComponent(withdrawalActionMatch[1]);
     if (withdrawalActionMatch[2] === "approve") {
+      const controls = await getPlatformControls();
+      const threshold = Number(controls.highValueApprovalThresholdEtb || 0);
+      if (threshold > 0) {
+        const { data: withdrawal, error: wdLookupError } = await db.from("withdrawal_requests").select("amount_etb").eq("id", withdrawalId).maybeSingle();
+        if (wdLookupError) throw wdLookupError;
+        const adminAuth = await getAuth(req);
+        if (withdrawal && Number(withdrawal.amount_etb) >= threshold && (!adminAuth || !isSuperAdmin(adminAuth))) return json({ error: "High-value withdrawals require Super Admin approval." }, 403);
+      }
       const { error } = await db.rpc("zentro_approve_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
     }
     if (withdrawalActionMatch[2] === "process") {
+      const controls = await getPlatformControls();
+      const threshold = Number(controls.highValueApprovalThresholdEtb || 0);
+      if (threshold > 0) {
+        const { data: withdrawal, error: wdLookupError } = await db.from("withdrawal_requests").select("amount_etb").eq("id", withdrawalId).maybeSingle();
+        if (wdLookupError) throw wdLookupError;
+        const adminAuth = await getAuth(req);
+        if (withdrawal && Number(withdrawal.amount_etb) >= threshold && (!adminAuth || !isSuperAdmin(adminAuth))) return json({ error: "High-value withdrawals require Super Admin processing." }, 403);
+      }
       const { error } = await db.rpc("zentro_process_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
@@ -1739,6 +1878,314 @@ async function handle(req: Request): Promise<Response> {
     })) });
   }
 
+
+  // Admin plan catalogue. Updating a plan changes the live economics of existing and future purchases.
+  if (route === "/admin/plans" && method === "GET") {
+    const { data, error } = await db.from("admin_plan_catalog").select("*").order("plan_type").order("sort_order");
+    if (error) throw error;
+    return json({ plans: (data || []).map((p) => ({
+      id: p.id, type: p.plan_type, name: p.name, tier: p.tier, level: p.level, label: p.label,
+      investmentEtb: Number(p.investment_etb), dailyIncomeEtb: Number(p.daily_income_etb),
+      durationDays: Number(p.duration_days), isActive: Boolean(p.is_active), sortOrder: p.sort_order
+    })) });
+  }
+
+  if (route === "/admin/plans" && method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const type = body.type === "vip" || body.type === "welfare" ? body.type : "";
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const investment = Number(body.investmentEtb);
+    const daily = Number(body.dailyIncomeEtb);
+    const duration = Number(body.durationDays);
+    if (!type || !name || name.length > 80 || !Number.isFinite(investment) || investment <= 0 ||
+        !Number.isFinite(daily) || daily <= 0 || !Number.isInteger(duration) || duration < 1 || duration > 365) {
+      return json({ error: "Enter a valid plan name, type, price, daily profit, and duration (1–365 days)." }, 400);
+    }
+    const id = (type === "vip" ? "vip-" : "welfare-") + crypto.randomUUID().slice(0,12);
+    const { error } = await db.from("admin_plan_catalog").insert({
+      id, plan_type: type, name, tier: type === "vip" ? name : null,
+      level: null, label: type === "vip" ? name : null,
+      investment_etb: investment, daily_income_etb: daily, duration_days: duration,
+      is_active: true, sort_order: 1000, updated_at: new Date().toISOString()
+    });
+    if (error) throw error;
+    await db.from("audit_logs").insert({ id: "aud-" + crypto.randomUUID().slice(0,12), actor: activeAdminName, action: "Plan created", target: id, details: type + "; " + investment + " ETB; " + daily + " ETB/day; " + duration + " days" });
+    return json({ ok: true, id }, 201);
+  }
+
+  const planUpdateMatch = route.match(/^\/admin\/plans\/([^/]+)$/);
+  if (planUpdateMatch && (method === "PUT" || method === "PATCH" || method === "DELETE")) {
+    const planId = decodeURIComponent(planUpdateMatch[1]);
+    const { data: currentPlan, error: planReadError } = await db.from("admin_plan_catalog").select("*").eq("id", planId).maybeSingle();
+    if (planReadError) throw planReadError;
+    if (!currentPlan) return json({ error: "Plan not found." }, 404);
+    if (method === "DELETE") {
+      const { error } = await db.from("admin_plan_catalog").update({ is_active: false, updated_at: new Date().toISOString() }).eq("id", planId);
+      if (error) throw error;
+      await db.from("audit_logs").insert({ id: "aud-" + crypto.randomUUID().slice(0,12), actor: activeAdminName, action: "Plan deactivated", target: planId, details: "Soft-deleted to preserve purchase and claim history" });
+      return json({ ok: true, isActive: false });
+    }
+    const body = await req.json().catch(() => ({}));
+    const name = body.name === undefined ? String(currentPlan.name) : String(body.name).trim();
+    const investment = body.investmentEtb === undefined ? Number(currentPlan.investment_etb) : Number(body.investmentEtb);
+    const daily = body.dailyIncomeEtb === undefined ? Number(currentPlan.daily_income_etb) : Number(body.dailyIncomeEtb);
+    const duration = body.durationDays === undefined ? Number(currentPlan.duration_days) : Number(body.durationDays);
+    const isActive = body.isActive === undefined ? Boolean(currentPlan.is_active) : body.isActive;
+    if (!name || name.length > 80 || !Number.isFinite(investment) || investment <= 0 ||
+        !Number.isFinite(daily) || daily <= 0 || !Number.isInteger(duration) || duration < 1 || duration > 365 ||
+        typeof isActive !== "boolean") return json({ error: "Invalid plan values. Price and daily profit must be positive; duration must be 1–365 days." }, 400);
+    const update = {
+      name, tier: currentPlan.plan_type === "vip" ? name : currentPlan.tier,
+      label: currentPlan.plan_type === "vip" ? name : currentPlan.label,
+      investment_etb: investment, daily_income_etb: daily, duration_days: duration,
+      is_active: isActive, updated_at: new Date().toISOString()
+    };
+    const { error: updateError } = await db.from("admin_plan_catalog").update(update).eq("id", planId);
+    if (updateError) throw updateError;
+
+    let changedExisting = 0;
+    if (currentPlan.plan_type === "vip") {
+      const { data: existing, error: existingError } = await db.from("purchased_plans")
+        .select("id,claimed_days,purchased_at").eq("plan_id", planId);
+      if (existingError) throw existingError;
+      for (const row of (existing || [])) {
+        const effectiveDays = Math.max(duration, Number(row.claimed_days || 0));
+        const expiry = new Date(new Date(row.purchased_at).getTime() + effectiveDays * 86400000);
+        const nextStatus = Number(row.claimed_days || 0) >= effectiveDays || expiry.getTime() <= Date.now() ? "Expired" : "Active";
+        const { error } = await db.from("purchased_plans").update({
+          tier: name, investment_etb: investment, daily_income_etb: daily,
+          cycle_days: effectiveDays, expires_at: expiry.toISOString(), status: nextStatus
+        }).eq("id", row.id);
+        if (error) throw error;
+        changedExisting++;
+      }
+    } else {
+      const { data: existing, error: existingError } = await db.from("welfare_enrollments")
+        .select("id,claimed_days,started_at_ms,status").eq("plan_id", planId);
+      if (existingError) throw existingError;
+      for (const row of (existing || [])) {
+        if (row.status === "Completed") continue;
+        const effectiveDays = Math.max(duration, Number(row.claimed_days || 0));
+        const maturesAtMs = Number(row.started_at_ms) + effectiveDays * 86400000;
+        const { error } = await db.from("welfare_enrollments").update({
+          plan_name: name, investment_etb: investment, daily_amount_etb: daily,
+          duration_days: effectiveDays, matures_at_ms: maturesAtMs
+        }).eq("id", row.id);
+        if (error) throw error;
+        changedExisting++;
+      }
+    }
+    await db.from("audit_logs").insert({
+      id: "aud-" + crypto.randomUUID().slice(0,12), actor: activeAdminName,
+      action: "Plan updated for all customers", target: planId,
+      details: "Price=" + investment + "; daily=" + daily + "; duration=" + duration + "; existing purchases updated=" + changedExisting + ". Previously credited wallet transactions were not reversed."
+    });
+    return json({ ok: true, changedExisting });
+  }
+
+  // Central operations controls and time-window scheduling.
+  if (route === "/admin/operations/settings" && method === "GET") {
+    const controls = await getPlatformControls();
+    return json({ controls });
+  }
+  if (route === "/admin/operations/settings" && method === "PUT") {
+    const body = await req.json().catch(() => ({}));
+    const current = await getPlatformControls();
+    const next = { ...current } as Record<string, unknown>;
+    const numberKeys = ["dailyDepositLimitEtb","dailyWithdrawalLimitEtb","maxDepositPerTransactionEtb","maxWithdrawalPerTransactionEtb","highValueApprovalThresholdEtb"];
+    for (const key of numberKeys) {
+      if (body[key] === undefined) continue;
+      const value = Number(body[key]);
+      if (!Number.isFinite(value) || value < 0 || value > 100000000) return json({ error: "Invalid non-negative transaction control: " + key }, 400);
+      next[key] = value;
+    }
+    for (const key of ["maintenanceStartAt","maintenanceEndAt","announcementStartAt","announcementEndAt"]) {
+      if (body[key] === undefined) continue;
+      if (body[key] !== null && (typeof body[key] !== "string" || !Number.isFinite(Date.parse(body[key])))) return json({ error: "Invalid schedule date: " + key }, 400);
+      next[key] = body[key] || null;
+    }
+    if (body.transactionReviewFlagsEnabled !== undefined) {
+      if (typeof body.transactionReviewFlagsEnabled !== "boolean") return json({ error: "Invalid transaction review setting." }, 400);
+      next.transactionReviewFlagsEnabled = body.transactionReviewFlagsEnabled;
+    }
+    if (body.announcementImageDataUrl !== undefined) {
+      if (body.announcementImageDataUrl === null || body.announcementImageDataUrl === "") {
+        next.announcementImageFilename = "";
+      } else {
+        const parsed = decodeImageDataUrl(body.announcementImageDataUrl);
+        if (!parsed.ok) return json({ error: parsed.error }, parsed.status);
+        const filename = crypto.randomUUID() + "." + parsed.extension;
+        const { error } = await db.storage.from("zentro-broadcasts").upload(filename, parsed.bytes, { contentType: parsed.mime, cacheControl: "3600", upsert: false });
+        if (error) throw error;
+        next.announcementImageFilename = filename;
+      }
+    }
+    const start = next.maintenanceStartAt ? Date.parse(String(next.maintenanceStartAt)) : NaN;
+    const end = next.maintenanceEndAt ? Date.parse(String(next.maintenanceEndAt)) : NaN;
+    if (Number.isFinite(start) !== Number.isFinite(end) || (Number.isFinite(start) && start >= end)) return json({ error: "Maintenance schedule requires a start date before an end date." }, 400);
+    const annStart = next.announcementStartAt ? Date.parse(String(next.announcementStartAt)) : NaN;
+    const annEnd = next.announcementEndAt ? Date.parse(String(next.announcementEndAt)) : NaN;
+    if (Number.isFinite(annStart) && Number.isFinite(annEnd) && annStart >= annEnd) return json({ error: "Announcement end must be after its start." }, 400);
+    const { error } = await db.from("admin_control_settings").update({
+      controls: next, updated_by: activeAdminName, updated_at: new Date().toISOString()
+    }).eq("id","global");
+    if (error) throw error;
+    await db.from("audit_logs").insert({
+      id: "aud-" + crypto.randomUUID().slice(0,12), actor: activeAdminName,
+      action: "Advanced operations settings updated", target: "admin_control_settings",
+      details: numberKeys.filter((key) => body[key] !== undefined).join(", ") + "; scheduled maintenance/announcement settings saved"
+    });
+    return json({ ok: true, controls: await getPlatformControls(), announcementImageUrl: next.announcementImageFilename ? "/api/announcement-image" : null });
+  }
+
+  // Suspicious transaction review queue.
+  if (route === "/admin/transactions/flags" && method === "GET") {
+    const status = url.searchParams.get("status") || "All";
+    let query = db.from("admin_transaction_flags").select("*").order("created_at", { ascending: false }).limit(500);
+    if (["Open","Under Review","Resolved"].includes(status)) query = query.eq("status",status);
+    const { data, error } = await query;
+    if (error) throw error;
+    return json({ flags: (data || []).map((f) => ({
+      id:f.id, type:f.transaction_type, transactionId:f.transaction_id, userId:f.user_id,
+      severity:f.severity, note:f.note, status:f.status, createdBy:f.created_by,
+      createdAt:f.created_at, resolvedBy:f.resolved_by, resolvedAt:f.resolved_at
+    })) });
+  }
+  if (route === "/admin/transactions/flags" && method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const type = ["deposit","withdrawal","wallet"].includes(body.type) ? body.type : "";
+    const transactionId = typeof body.transactionId === "string" ? body.transactionId.trim() : "";
+    const severity = ["low","medium","high","critical"].includes(body.severity) ? body.severity : "";
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    if (!type || !transactionId || transactionId.length > 120 || !severity || note.length < 5 || note.length > 500) return json({ error: "Select a transaction, severity, and a note of 5–500 characters." },400);
+    let table = type === "deposit" ? "deposit_requests" : type === "withdrawal" ? "withdrawal_requests" : "wallet_transactions";
+    let lookup = await db.from(table).select("id,user_id").eq("id",transactionId).maybeSingle();
+    if (lookup.error) throw lookup.error;
+    if (!lookup.data) return json({ error: "Transaction not found." },404);
+    const id = "flag-" + crypto.randomUUID().slice(0,12);
+    const { error } = await db.from("admin_transaction_flags").upsert({
+      id, transaction_type:type, transaction_id:transactionId, user_id:lookup.data.user_id,
+      severity, note, status:"Open", created_by:activeAdminName
+    },{ onConflict:"transaction_type,transaction_id" });
+    if (error) throw error;
+    await db.from("audit_logs").insert({ id:"aud-"+crypto.randomUUID().slice(0,12), actor:activeAdminName, action:"Transaction flagged", target:transactionId, details:type+"; "+severity+"; "+note });
+    return json({ ok:true,id },201);
+  }
+  const transactionFlagMatch = route.match(/^\/admin\/transactions\/flags\/([^/]+)$/);
+  if (transactionFlagMatch && method === "PATCH") {
+    const flagId = decodeURIComponent(transactionFlagMatch[1]);
+    const body = await req.json().catch(() => ({}));
+    if (!["Open","Under Review","Resolved"].includes(body.status)) return json({ error: "Invalid flag status." },400);
+    const update: Record<string,unknown> = { status:body.status };
+    if (body.status === "Resolved") { update.resolved_by = activeAdminName; update.resolved_at = new Date().toISOString(); }
+    else { update.resolved_by = null; update.resolved_at = null; }
+    const { data,error } = await db.from("admin_transaction_flags").update(update).eq("id",flagId).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) return json({ error:"Flag not found." },404);
+    await db.from("audit_logs").insert({ id:"aud-"+crypto.randomUUID().slice(0,12), actor:activeAdminName, action:"Transaction flag status updated", target:flagId, details:String(body.status) });
+    return json({ok:true});
+  }
+
+  // Financial/customer reports. Export returns JSON rows so the client can produce CSV safely.
+  if ((route === "/admin/reports" || route === "/admin/reports/export") && method === "GET") {
+    const kind = url.searchParams.get("kind") || "summary";
+    const period = url.searchParams.get("period") || "daily";
+    const now = new Date();
+    const from = period === "weekly"
+      ? new Date(now.getTime() - 7 * 86400000)
+      : period === "monthly"
+        ? new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1))
+        : new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+    const fromIso = from.toISOString();
+    if (route.endsWith("/export")) {
+      const exportQueries: Record<string,Promise<any>> = {
+        deposits: db.from("deposit_requests").select("id,user_id,amount_etb,status,reference_code,created_at").gte("created_at",fromIso).order("created_at",{ascending:false}),
+        withdrawals: db.from("withdrawal_requests").select("id,user_id,amount_etb,fee_etb,net_amount_etb,status,created_at").gte("created_at",fromIso).order("created_at",{ascending:false}),
+        customers: db.from("users").select("id,name,phone,status,invitation_code,invited_by_code,created_at").eq("role","customer").gte("created_at",fromIso).order("created_at",{ascending:false}),
+        commissions: db.from("wallet_transactions").select("id,user_id,amount_etb,reference_id,created_at,details").eq("transaction_type","commission_credit").gte("created_at",fromIso).order("created_at",{ascending:false}),
+        "plan-sales": db.from("purchased_plans").select("id,user_id,tier,investment_etb,daily_income_etb,cycle_days,purchased_at").gte("purchased_at",fromIso).order("purchased_at",{ascending:false}),
+      };
+      if (!exportQueries[kind]) return json({error:"Unsupported report export."},400);
+      const {data,error} = await exportQueries[kind];
+      if (error) throw error;
+      return json({kind,period,from:fromIso,items:data||[]});
+    }
+    const [customers, deposits, withdrawals, commissions, vip, welfare] = await Promise.all([
+      db.from("users").select("id",{count:"exact",head:true}).eq("role","customer").gte("created_at",fromIso),
+      db.from("deposit_requests").select("amount_etb,status").gte("created_at",fromIso),
+      db.from("withdrawal_requests").select("amount_etb,status").gte("created_at",fromIso),
+      db.from("wallet_transactions").select("amount_etb").eq("transaction_type","commission_credit").gte("created_at",fromIso),
+      db.from("purchased_plans").select("investment_etb").gte("purchased_at",fromIso),
+      db.from("welfare_enrollments").select("investment_etb").gte("started_at",fromIso)
+    ]);
+    for (const r of [customers,deposits,withdrawals,commissions,vip,welfare]) if (r.error) throw r.error;
+    const sum=(rows:any[],key:string)=>rows.reduce((total,row)=>total+Number(row[key]||0),0);
+    return json({
+      period,from:fromIso,customersRegistered:customers.count||0,
+      depositsRequestedEtb:sum(deposits.data||[],"amount_etb"),
+      depositsApprovedEtb:sum((deposits.data||[]).filter((r)=>r.status==="Approved"),"amount_etb"),
+      withdrawalsRequestedEtb:sum(withdrawals.data||[],"amount_etb"),
+      withdrawalsProcessedEtb:sum((withdrawals.data||[]).filter((r)=>r.status==="Processed"),"amount_etb"),
+      commissionsEtb:sum(commissions.data||[],"amount_etb"),
+      vipPlanSalesEtb:sum(vip.data||[],"investment_etb"),
+      welfarePlanSalesEtb:sum(welfare.data||[],"investment_etb")
+    });
+  }
+
+  if (route === "/admin/wallet/adjustments" && method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    const amount = Number(body.amountEtb);
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const requestId = typeof body.requestId === "string" ? body.requestId : crypto.randomUUID();
+    if (!userId || !Number.isFinite(amount) || amount === 0 || Math.abs(amount)>1000000 || Math.abs(amount*100-Math.round(amount*100))>0.000001 || reason.length<5 || reason.length>500) {
+      return json({error:"Enter a customer, a non-zero amount (max 1,000,000 ETB), and a reason of 5–500 characters."},400);
+    }
+    const {data,error}=await db.rpc("zentro_admin_adjust_wallet",{
+      p_request_id:requestId,p_user_id:userId,p_amount:amount,p_reason:reason,p_admin:activeAdminName
+    });
+    if(error) throw error;
+    return json(data);
+  }
+  if (route === "/admin/wallet/transactions" && method === "GET") {
+    const userId = url.searchParams.get("userId") || "";
+    if (!userId) return json({error:"Customer id is required."},400);
+    const {data,error}=await db.from("wallet_transactions").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(500);
+    if(error) throw error;
+    return json({transactions:data||[]});
+  }
+
+  // Only Super Admin may view or revoke privileged administrator sessions.
+  if (route === "/admin/security/sessions" && method === "GET") {
+    const {data:sessions,error}=await db.from("auth_sessions").select("id,user_id,role,expires_at,revoked_at,created_at").eq("role","admin").order("created_at",{ascending:false}).limit(300);
+    if(error) throw error;
+    const ids=[...new Set((sessions||[]).filter((s)=>s.user_id!=="admin-1").map((s)=>s.user_id))];
+    const {data:staff,error:staffError}=ids.length?await db.from("admin_staff").select("id,username,last_login_at,is_active").in("id",ids):{data:[],error:null};
+    if(staffError) throw staffError;
+    const staffMap=new Map((staff||[]).map((s)=>[s.id,s]));
+    const bearer=req.headers.get("authorization");
+    const currentToken=bearer?.startsWith("Bearer ")?bearer.slice(7).trim():parseCookie(req.headers.get("cookie"),SESSION_COOKIE);
+    const currentPayload=currentToken?await verifyToken(currentToken):null;
+    return json({sessions:(sessions||[]).map((s)=>({
+      id:s.id,userId:s.user_id,username:s.user_id==="admin-1"?"Super Admin":staffMap.get(s.user_id)?.username||"Removed Staff",
+      lastLoginAt:s.user_id==="admin-1"?s.created_at:staffMap.get(s.user_id)?.last_login_at||s.created_at,
+      createdAt:s.created_at,expiresAt:s.expires_at,revokedAt:s.revoked_at,
+      isActive:!s.revoked_at&&new Date(s.expires_at).getTime()>Date.now(),
+      isCurrent:s.id===(currentPayload?.sid||"")
+    }))});
+  }
+  const revokeSessionMatch=route.match(/^\/admin\/security\/sessions\/([^/]+)\/revoke$/);
+  if(revokeSessionMatch&&method==="POST"){
+    const sessionId=decodeURIComponent(revokeSessionMatch[1]);
+    const auth=await getAuth(req);
+    if(auth?.sid===sessionId) return json({error:"You cannot revoke the session currently in use."},400);
+    const {data,error}=await db.from("auth_sessions").update({revoked_at:new Date().toISOString()}).eq("id",sessionId).eq("role","admin").is("revoked_at",null).select("id").maybeSingle();
+    if(error) throw error;
+    if(!data) return json({error:"Active Admin session not found."},404);
+    await db.from("audit_logs").insert({id:"aud-"+crypto.randomUUID().slice(0,12),actor:activeAdminName,action:"Admin session revoked",target:sessionId,details:"Session invalidated by Super Admin"});
+    return json({ok:true});
+  }
+
   // Plan purchase/claim endpoints are guarded by a server-side feature switch.
   // They remain unavailable until the plan lifecycle has passed staging tests and is explicitly enabled.
   const isPlanAction =
@@ -1758,8 +2205,9 @@ async function handle(req: Request): Promise<Response> {
     if (method === "POST" && route === "/plans/buy") {
       const body = await req.json().catch(() => ({}));
       const planId = typeof body.planId === "string" ? body.planId.trim() : "";
-      const plan = VIP_PLANS.find((item) => item.id === planId);
-      if (!plan) return json({ error: "Choose a valid Daily VIP plan." }, 400);
+      const planCatalog = await getPlanCatalog();
+      const plan = planCatalog.vipPlans.find((item) => item.id === planId && item.isActive);
+      if (!plan) return json({ error: "Choose a valid, active Daily VIP plan." }, 400);
       const controls = await getPlatformControls();
       if (controls.vipPlans?.[plan.id] === false) return json({ error: "This Daily VIP plan is temporarily unavailable." }, 403);
       const id = "vip-" + crypto.randomUUID().slice(0, 12);
@@ -1797,8 +2245,9 @@ async function handle(req: Request): Promise<Response> {
     if (method === "POST" && route === "/welfare/buy") {
       const body = await req.json().catch(() => ({}));
       const planId = typeof body.planId === "string" ? body.planId.trim() : "";
-      const plan = WELFARE_PLANS.find((item) => item.id === planId);
-      if (!plan) return json({ error: "Choose a valid Welfare plan." }, 400);
+      const planCatalog = await getPlanCatalog();
+      const plan = planCatalog.welfarePlans.find((item) => item.id === planId && item.isActive);
+      if (!plan) return json({ error: "Choose a valid, active Welfare plan." }, 400);
       const controls = await getPlatformControls();
       if (controls.welfarePlans?.[plan.id] === false) return json({ error: "This Welfare plan is temporarily unavailable." }, 403);
       const id = "wel-" + crypto.randomUUID().slice(0, 12);
