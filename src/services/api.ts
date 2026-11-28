@@ -4,6 +4,9 @@ import {
   AdminOverviewData,
   AdminNotificationItem,
   AdminControlSettings,
+  AdminPlanItem,
+  AdminTransactionFlag,
+  AdminSessionItem,
   AdminPermissionOption,
   AdminStaffAccount,
   AuditLogEntry,
@@ -536,6 +539,121 @@ export async function apiAdminAuditLogs(): Promise<{
   auditLogs: AuditLogEntry[];
 }> {
   return apiRequest('/admin/audit-logs');
+}
+
+export async function apiAdminPlans(): Promise<{ plans: AdminPlanItem[] }> {
+  return apiRequest('/admin/plans');
+}
+
+export async function apiAdminCreatePlan(payload: {
+  type: 'vip' | 'welfare';
+  name: string;
+  investmentEtb: number;
+  dailyIncomeEtb: number;
+  durationDays: number;
+}): Promise<{ ok: boolean; id: string }> {
+  return apiRequest('/admin/plans', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function apiAdminUpdatePlan(
+  planId: string,
+  payload: Partial<Pick<AdminPlanItem, 'name' | 'investmentEtb' | 'dailyIncomeEtb' | 'durationDays' | 'isActive'>>
+): Promise<{ ok: boolean; changedExisting: number }> {
+  return apiRequest(`/admin/plans/${encodeURIComponent(planId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiAdminDeactivatePlan(planId: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/admin/plans/${encodeURIComponent(planId)}`, { method: 'DELETE' });
+}
+
+export type AdminOperationsSettings = {
+  dailyDepositLimitEtb: number;
+  dailyWithdrawalLimitEtb: number;
+  maxDepositPerTransactionEtb: number;
+  maxWithdrawalPerTransactionEtb: number;
+  highValueApprovalThresholdEtb: number;
+  maintenanceStartAt: string | null;
+  maintenanceEndAt: string | null;
+  announcementStartAt: string | null;
+  announcementEndAt: string | null;
+  transactionReviewFlagsEnabled: boolean;
+  announcementImageFilename?: string;
+  maintenanceMode?: boolean;
+  announcementEnabled?: boolean;
+  maintenanceMessage?: string;
+  announcementTitle?: string;
+  announcementMessage?: string;
+};
+
+export async function apiAdminGetOperationsSettings(): Promise<{ controls: AdminOperationsSettings }> {
+  return apiRequest('/admin/operations/settings');
+}
+
+export async function apiAdminUpdateOperationsSettings(
+  payload: Partial<AdminOperationsSettings> & { announcementImageDataUrl?: string | null }
+): Promise<{ ok: boolean; controls: AdminOperationsSettings; announcementImageUrl?: string | null }> {
+  return apiRequest('/admin/operations/settings', { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function apiAdminReport(period: 'daily' | 'weekly' | 'monthly'): Promise<{
+  period: string;
+  from: string;
+  customersRegistered: number;
+  depositsRequestedEtb: number;
+  depositsApprovedEtb: number;
+  withdrawalsRequestedEtb: number;
+  withdrawalsProcessedEtb: number;
+  commissionsEtb: number;
+  vipPlanSalesEtb: number;
+  welfarePlanSalesEtb: number;
+}> {
+  return apiRequest(`/admin/reports?period=${period}`);
+}
+
+export async function apiAdminExportReport(
+  kind: 'deposits' | 'withdrawals' | 'customers' | 'commissions' | 'plan-sales',
+  period: 'daily' | 'weekly' | 'monthly'
+): Promise<{ kind: string; period: string; from: string; items: Record<string, unknown>[] }> {
+  return apiRequest(`/admin/reports/export?kind=${kind}&period=${period}`);
+}
+
+export async function apiAdminTransactionFlags(status: 'All' | 'Open' | 'Under Review' | 'Resolved' = 'All'): Promise<{ flags: AdminTransactionFlag[] }> {
+  return apiRequest(`/admin/transactions/flags?status=${encodeURIComponent(status)}`);
+}
+
+export async function apiAdminCreateTransactionFlag(payload: {
+  type: 'deposit' | 'withdrawal' | 'wallet';
+  transactionId: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  note: string;
+}): Promise<{ ok: boolean; id: string }> {
+  return apiRequest('/admin/transactions/flags', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function apiAdminUpdateTransactionFlag(id: string, status: 'Open' | 'Under Review' | 'Resolved'): Promise<{ ok: boolean }> {
+  return apiRequest(`/admin/transactions/flags/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify({ status }),
+  });
+}
+
+export async function apiAdminAdjustWallet(payload: {
+  requestId: string;
+  userId: string;
+  amountEtb: number;
+  reason: string;
+}): Promise<{ ok: boolean; duplicate: boolean; balanceBeforeEtb: number; balanceAfterEtb: number }> {
+  return apiRequest('/admin/wallet/adjustments', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function apiAdminSessions(): Promise<{ sessions: AdminSessionItem[] }> {
+  return apiRequest('/admin/security/sessions');
+}
+
+export async function apiAdminRevokeSession(id: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/admin/security/sessions/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
 }
 
 export function uploadImageUrl(filename?: string | null): string | null {
