@@ -310,6 +310,7 @@ export default function App() {
         <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center">
           <p className="text-xs font-bold text-amber-950">{publicSettings.announcementTitle || 'ZENTRO Announcement'}</p>
           <p className="mt-0.5 text-[11px] leading-5 text-amber-900">{publicSettings.announcementMessage}</p>
+          {publicSettings.announcementImageUrl && <img src={publicSettings.announcementImageUrl} alt="ZENTRO announcement" className="mx-auto mt-2 max-h-44 w-full max-w-xl rounded-xl object-contain" />}
         </div>
       )}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-amber-200/80 px-4 py-2.5">
