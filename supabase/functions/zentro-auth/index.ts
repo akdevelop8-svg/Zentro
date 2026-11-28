@@ -54,6 +54,14 @@ function isAllowedAppRequest(req: Request): boolean {
   }
 }
 
+function addisDayStartIso() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Addis_Ababa", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return new Date(String(values.year) + "-" + String(values.month) + "-" + String(values.day) + "T00:00:00+03:00").toISOString();
+}
+
 function json(data: unknown, status = 200, headers: HeadersInit = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -898,9 +906,9 @@ async function handle(req: Request): Promise<Response> {
     const dailyDepositLimit = Number(platformControls.dailyDepositLimitEtb || 0);
     if (maxPerDeposit > 0 && amountEtb > maxPerDeposit) return json({ error: "This deposit exceeds the maximum allowed per transaction." }, 400);
     if (dailyDepositLimit > 0) {
-      const dayStart = new Date(); dayStart.setUTCHours(0,0,0,0);
+      const dayStartIso = addisDayStartIso();
       const { data: todayDeposits, error: dailyDepositError } = await db.from("deposit_requests")
-        .select("amount_etb").eq("user_id", auth.userId).gte("created_at", dayStart.toISOString());
+        .select("amount_etb").eq("user_id", auth.userId).gte("created_at", dayStartIso);
       if (dailyDepositError) throw dailyDepositError;
       const usedToday = (todayDeposits || []).reduce((sum, item) => sum + Number(item.amount_etb || 0), 0);
       if (usedToday + amountEtb > dailyDepositLimit) return json({ error: "This deposit would exceed your daily deposit limit." }, 400);
@@ -975,9 +983,9 @@ async function handle(req: Request): Promise<Response> {
     const dailyWithdrawalLimit = Number(platformControls.dailyWithdrawalLimitEtb || 0);
     if (maxPerWithdrawal > 0 && amountEtb > maxPerWithdrawal) return json({ error: "This withdrawal exceeds the maximum allowed per transaction." }, 400);
     if (dailyWithdrawalLimit > 0) {
-      const dayStart = new Date(); dayStart.setUTCHours(0,0,0,0);
+      const dayStartIso = addisDayStartIso();
       const { data: todayWithdrawals, error: dailyWithdrawalError } = await db.from("withdrawal_requests")
-        .select("amount_etb,status").eq("user_id", auth.userId).gte("created_at", dayStart.toISOString()).neq("status", "Rejected");
+        .select("amount_etb,status").eq("user_id", auth.userId).gte("created_at", dayStartIso).neq("status", "Rejected");
       if (dailyWithdrawalError) throw dailyWithdrawalError;
       const usedToday = (todayWithdrawals || []).reduce((sum, item) => sum + Number(item.amount_etb || 0), 0);
       if (usedToday + amountEtb > dailyWithdrawalLimit) return json({ error: "This withdrawal would exceed your daily withdrawal limit." }, 400);
@@ -1434,10 +1442,15 @@ async function handle(req: Request): Promise<Response> {
       db.from("users").select("id,name,phone,invitation_code,invited_by_code,created_at").eq("role", "customer"),
     ]);
     for (const r of [userRes,depositsRes,withdrawalsRes,plansRes,checkRes,feedbackRes,activitiesRes,membersRes]) if (r.error) throw r.error;
-    const { data: walletRows, error: walletError } = await db.from("wallet_transactions")
-      .select("id,transaction_type,amount_etb,balance_before_etb,balance_after_etb,reference_id,status,details,created_at")
-      .eq("user_id", customerId).order("created_at", { ascending: false }).limit(100);
-    if (walletError) throw walletError;
+    let walletRows: Record<string, unknown>[] = [];
+    const detailAuth = await getAuth(req);
+    if (detailAuth && await hasAdminPermission(detailAuth, "wallet.view")) {
+      const { data, error } = await db.from("wallet_transactions")
+        .select("id,transaction_type,amount_etb,balance_before_etb,balance_after_etb,reference_id,status,details,created_at")
+        .eq("user_id", customerId).order("created_at", { ascending: false }).limit(100);
+      if (error) throw error;
+      walletRows = (data || []) as Record<string, unknown>[];
+    }
     const u = userRes.data;
     if (!u) return json({ error: "Customer not found." }, 404);
     const inviter = u.invited_by_code ? (membersRes.data || []).find((m) => m.invitation_code === u.invited_by_code) : null;
@@ -1986,7 +1999,6 @@ async function handle(req: Request): Promise<Response> {
         .select("id,claimed_days,started_at_ms,status").eq("plan_id", planId);
       if (existingError) throw existingError;
       for (const row of (existing || [])) {
-        if (row.status === "Completed") continue;
         const effectiveDays = Math.max(duration, Number(row.claimed_days || 0));
         const maturesAtMs = Number(row.started_at_ms) + effectiveDays * 86400000;
         const { error } = await db.from("welfare_enrollments").update({
