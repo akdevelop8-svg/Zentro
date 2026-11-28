@@ -1298,6 +1298,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onSubmit={handleSendBroadcast}
                   className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3.5"
                 >
+                  <fieldset disabled={!canAdminPermission('broadcasts.manage')} className="min-w-0 space-y-3">
                   <h2 className="font-display text-base font-bold text-slate-950">
                     Compose Message
                   </h2>
@@ -1403,6 +1404,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         : 'Broadcast to All Customers'}
                     </span>
                   </button>
+                
+                  </fieldset>
                 </form>
 
                 {/* Live Announcement Preview */}
@@ -1493,6 +1496,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <form onSubmit={handleSavePaymentSettings} className="space-y-5">
+                  <fieldset disabled={!canAdminPermission('settings.manage')} className="min-w-0 space-y-5">
                 {/* Deposit Methods */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1844,7 +1848,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span>Save Payment Settings</span>
                   </button>
                 </div>
-              </form>
+              
+                  </fieldset>
+                </form>
             </section>
           )}
 
@@ -1862,6 +1868,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <form onSubmit={handleCreateGiftCode} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <fieldset disabled={!canAdminPermission('gift_codes.manage')} className="min-w-0 space-y-4">
                 <h2 className="font-display text-base font-bold text-slate-950">Create Gift Code</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1 text-xs font-semibold text-slate-700">
@@ -1889,7 +1896,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button type="button" onClick={() => navigator.clipboard?.writeText(issuedGiftCode)} className="min-h-[38px] rounded-lg border border-emerald-300 bg-white px-3 text-xs font-semibold text-emerald-800">Copy code</button>
                   </div>
                 )}
-              </form>
+              
+                  </fieldset>
+                </form>
 
               <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                 <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 flex items-center justify-between">
@@ -1909,7 +1918,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
                         <div className="flex items-center gap-2">
                           <button type="button" onClick={() => navigator.clipboard?.writeText(gift.code)} className="min-h-[38px] rounded-lg border border-slate-200 px-3 text-xs font-semibold">Copy</button>
-                          {gift.status === 'Active' && (
+                          {gift.status === 'Active' && canAdminPermission('gift_codes.manage') && (
                             <button type="button" onClick={() => handleRevokeGiftCode(gift)} className="min-h-[38px] rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700">Revoke</button>
                           )}
                         </div>
