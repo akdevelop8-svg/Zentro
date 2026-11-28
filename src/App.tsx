@@ -56,8 +56,8 @@ const DEFAULT_PUBLIC_SETTINGS: PaymentSettings = {
   announcementEnabled: false,
   announcementTitle: '',
   announcementMessage: '',
-  vipPlans: {},
-  welfarePlans: {},
+  enabledVipPlans: {},
+  enabledWelfarePlans: {},
 };
 
 export default function App() {
