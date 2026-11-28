@@ -1961,51 +1961,18 @@ async function handle(req: Request): Promise<Response> {
     if (!name || name.length > 80 || !Number.isFinite(investment) || investment <= 0 ||
         !Number.isFinite(daily) || daily <= 0 || !Number.isInteger(duration) || duration < 1 || duration > 365 ||
         typeof isActive !== "boolean") return json({ error: "Invalid plan values. Price and daily profit must be positive; duration must be 1–365 days." }, 400);
-    const update = {
-      name, tier: currentPlan.plan_type === "vip" ? name : currentPlan.tier,
-      label: currentPlan.plan_type === "vip" ? name : currentPlan.label,
-      investment_etb: investment, daily_income_etb: daily, duration_days: duration,
-      is_active: isActive, updated_at: new Date().toISOString()
-    };
-    const { error: updateError } = await db.from("admin_plan_catalog").update(update).eq("id", planId);
-    if (updateError) throw updateError;
-
-    let changedExisting = 0;
-    if (currentPlan.plan_type === "vip") {
-      const { data: existing, error: existingError } = await db.from("purchased_plans")
-        .select("id,claimed_days,purchased_at").eq("plan_id", planId);
-      if (existingError) throw existingError;
-      for (const row of (existing || [])) {
-        const effectiveDays = Math.max(duration, Number(row.claimed_days || 0));
-        const expiry = new Date(new Date(row.purchased_at).getTime() + effectiveDays * 86400000);
-        const nextStatus = Number(row.claimed_days || 0) >= effectiveDays || expiry.getTime() <= Date.now() ? "Expired" : "Active";
-        const { error } = await db.from("purchased_plans").update({
-          tier: name, investment_etb: investment, daily_income_etb: daily,
-          cycle_days: effectiveDays, expires_at: expiry.toISOString(), status: nextStatus
-        }).eq("id", row.id);
-        if (error) throw error;
-        changedExisting++;
-      }
-    } else {
-      const { data: existing, error: existingError } = await db.from("welfare_enrollments")
-        .select("id,claimed_days,started_at_ms,status").eq("plan_id", planId);
-      if (existingError) throw existingError;
-      for (const row of (existing || [])) {
-        const effectiveDays = Math.max(duration, Number(row.claimed_days || 0));
-        const maturesAtMs = Number(row.started_at_ms) + effectiveDays * 86400000;
-        const { error } = await db.from("welfare_enrollments").update({
-          plan_name: name, investment_etb: investment, daily_amount_etb: daily,
-          duration_days: effectiveDays, matures_at_ms: maturesAtMs
-        }).eq("id", row.id);
-        if (error) throw error;
-        changedExisting++;
-      }
-    }
-    await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0,12), actor: activeAdminName,
-      action: "Plan updated for all customers", target: planId,
-      details: "Price=" + investment + "; daily=" + daily + "; duration=" + duration + "; existing purchases updated=" + changedExisting + ". Previously credited wallet transactions were not reversed."
+    const { data: result, error: updateError } = await db.rpc("zentro_admin_update_plan", {
+      p_plan_id: planId,
+      p_name: name,
+      p_investment: investment,
+      p_daily_income: daily,
+      p_duration_days: duration,
+      p_is_active: isActive,
+      p_admin: activeAdminName
     });
+    if (updateError) throw updateError;
+    if (!result?.ok) return json({ error: "Plan update could not be completed." }, 500);
+    const changedExisting = Number(result.changedExisting || 0);
     return json({ ok: true, changedExisting });
   }
 
