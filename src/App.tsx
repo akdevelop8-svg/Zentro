@@ -167,12 +167,27 @@ export default function App() {
     }
   };
 
-  // Refresh notifications/account updates periodically while customer is signed in
+  // Refresh platform controls as well as customer account data while signed in.
+  // This lets live maintenance/announcement/feature switches reach already-open sessions.
   useEffect(() => {
     if (!sessionUser || sessionUser.role !== 'customer') return;
+    const refreshRuntimeSettings = async () => {
+      const settings = await apiGetPublicPaymentSettings();
+      setPublicSettings(settings);
+      if (settings.maintenanceMode) {
+        setCustomerProfile((current) => current ? {
+          ...current,
+          paymentSettings: settings,
+          vipPlans: settings.vipPlans,
+          welfarePlans: settings.welfarePlans ?? [],
+        } : current);
+      } else {
+        await refreshCustomerProfile();
+      }
+    };
     const id = window.setInterval(() => {
-      refreshCustomerProfile().catch(() => {
-        // ignore background poll error
+      refreshRuntimeSettings().catch(() => {
+        // Ignore background polling errors; the next poll retries.
       });
     }, 15000);
     return () => window.clearInterval(id);
@@ -291,10 +306,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white text-slate-950 pb-24">
-      {customerProfile.paymentSettings.announcementEnabled && customerProfile.paymentSettings.announcementMessage && (
+      {publicSettings.announcementEnabled && publicSettings.announcementMessage && (
         <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center">
-          <p className="text-xs font-bold text-amber-950">{customerProfile.paymentSettings.announcementTitle || 'ZENTRO Announcement'}</p>
-          <p className="mt-0.5 text-[11px] leading-5 text-amber-900">{customerProfile.paymentSettings.announcementMessage}</p>
+          <p className="text-xs font-bold text-amber-950">{publicSettings.announcementTitle || 'ZENTRO Announcement'}</p>
+          <p className="mt-0.5 text-[11px] leading-5 text-amber-900">{publicSettings.announcementMessage}</p>
         </div>
       )}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-amber-200/80 px-4 py-2.5">
