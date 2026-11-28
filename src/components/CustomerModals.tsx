@@ -145,7 +145,12 @@ export const CustomerModals: React.FC<CustomerModalsProps> = ({
   if (
     (!BANK_TRANSFER_FEATURES_ENABLED && isBankTransferModal) ||
     (!GIFT_CODE_FEATURES_ENABLED && isGiftCodeModal) ||
-    (!FINANCIAL_FEATURES_ENABLED && isPlanModal)
+    (!FINANCIAL_FEATURES_ENABLED && isPlanModal) ||
+    (modal.type === 'recharge' && settings.depositsEnabled === false) ||
+    (modal.type === 'withdraw' && settings.withdrawalsEnabled === false) ||
+    (modal.type === 'giftcode' && settings.giftCodesEnabled === false) ||
+    (modal.type === 'plan' && settings.vipPlans?.[modal.plan.id] === false) ||
+    (modal.type === 'welfare' && settings.welfarePlans?.[modal.plan.id] === false)
   ) {
     return null;
   }
