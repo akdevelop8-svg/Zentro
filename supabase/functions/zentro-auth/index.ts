@@ -622,13 +622,17 @@ async function handle(req: Request): Promise<Response> {
       }, 200, { "set-cookie": sessionCookie(token) });
     }
 
+    const staffLoginKey = "staff:" + identifier.trim().toLowerCase();
+    if (await isAuthRateLimited("login", staffLoginKey, ip, 15 * 60 * 1000, 8, 30)) {
+      return json({ error: "Too many sign-in attempts. Please try again in 15 minutes." }, 429, { "retry-after": "900" });
+    }
     const { data: staffAdmin, error: staffAdminError } = await db.from("admin_staff")
       .select("id,username,password_hash,permissions,is_active")
       .eq("username", identifier.trim().toLowerCase()).maybeSingle();
     if (staffAdminError) throw staffAdminError;
     if (staffAdmin) {
       if (!staffAdmin.is_active || !(await verifyPassword(password, String(staffAdmin.password_hash)))) {
-        await recordAuthAttempt("login", "staff:" + identifier.toLowerCase(), ip);
+        await recordAuthAttempt("login", staffLoginKey, ip);
         return json({ error: "Invalid credentials." }, 401);
       }
       await db.from("admin_staff").update({ last_login_at: new Date().toISOString() }).eq("id", staffAdmin.id);
@@ -1034,6 +1038,17 @@ async function handle(req: Request): Promise<Response> {
       paymentRow[column] = value;
       changedFields.push(key);
     }
+    const currentPayment = await getPaymentSettings();
+    const commissionRates = [
+      Number(paymentInput.level1CommissionPercent ?? currentPayment.level1CommissionPercent),
+      Number(paymentInput.level2CommissionPercent ?? currentPayment.level2CommissionPercent),
+      Number(paymentInput.level3CommissionPercent ?? currentPayment.level3CommissionPercent)
+    ];
+    if (commissionRates.some((rate) => !Number.isFinite(rate) || rate < 0 || rate > 100) ||
+        commissionRates.reduce((total, rate) => total + rate, 0) > 100) {
+      return json({ error: "The combined three-level commission rate cannot exceed 100%." }, 400);
+    }
+
     const { error: controlError } = await db.from("admin_control_settings")
       .update({ controls: next, updated_by: String(auth?.name || adminUsername()), updated_at: new Date().toISOString() })
       .eq("id", "global");
