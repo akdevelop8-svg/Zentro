@@ -541,8 +541,8 @@ async function handle(req: Request): Promise<Response> {
     const settings = await getPaymentSettings();
     return json({
       ...settings,
-      vipPlans: VIP_PLANS.filter((plan) => settings.vipPlans?.[plan.id] !== false),
-      welfarePlans: WELFARE_PLANS.filter((plan) => settings.welfarePlans?.[plan.id] !== false)
+      vipPlans: VIP_PLANS.filter((plan) => settings.enabledVipPlans?.[plan.id] !== false),
+      welfarePlans: WELFARE_PLANS.filter((plan) => settings.enabledWelfarePlans?.[plan.id] !== false)
     });
   }
   if (method === "GET" && route === "/auth/admin-bootstrap-status") {
@@ -624,7 +624,7 @@ async function handle(req: Request): Promise<Response> {
 
     const { data: staffAdmin, error: staffAdminError } = await db.from("admin_staff")
       .select("id,username,password_hash,permissions,is_active")
-      .ilike("username", identifier.trim().toLowerCase()).maybeSingle();
+      .eq("username", identifier.trim().toLowerCase()).maybeSingle();
     if (staffAdminError) throw staffAdminError;
     if (staffAdmin) {
       if (!staffAdmin.is_active || !(await verifyPassword(password, String(staffAdmin.password_hash)))) {
