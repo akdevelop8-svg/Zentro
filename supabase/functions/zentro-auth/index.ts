@@ -476,8 +476,8 @@ async function getCustomerProfile(userId: string) {
     activities: (activityRes.data || []).map((a) => ({ id: a.id, action: a.action, planTier: a.plan_tier, status: a.status, timestamp: a.created_at })),
     teamMembers,
     paymentSettings: settings,
-    vipPlans: VIP_PLANS,
-    welfarePlans: WELFARE_PLANS,
+    vipPlans: VIP_PLANS.filter((plan) => settings.vipPlans?.[plan.id] !== false),
+    welfarePlans: WELFARE_PLANS.filter((plan) => settings.welfarePlans?.[plan.id] !== false),
   };
 }
 
@@ -524,7 +524,11 @@ async function handle(req: Request): Promise<Response> {
 
   if (method === "GET" && route === "/payment-settings") {
     const settings = await getPaymentSettings();
-    return json({ ...settings, vipPlans: VIP_PLANS, welfarePlans: WELFARE_PLANS });
+    return json({
+      ...settings,
+      vipPlans: VIP_PLANS.filter((plan) => settings.vipPlans?.[plan.id] !== false),
+      welfarePlans: WELFARE_PLANS.filter((plan) => settings.welfarePlans?.[plan.id] !== false)
+    });
   }
   if (method === "GET" && route === "/auth/admin-bootstrap-status") {
     const { data, error } = await db.from("app_secrets").select("key").eq("key", "admin_password_hash").maybeSingle();
@@ -546,9 +550,28 @@ async function handle(req: Request): Promise<Response> {
     const payload = await verifyToken(token);
     if (!payload) return json({ authenticated: false }, 200, { "set-cookie": clearSessionCookie() });
     if (payload.role === "admin") {
+      if (payload.userId === "admin-1") {
+        await revokeToken(token);
+        const refreshed = await issueToken({ userId: "admin-1", role: "admin", name: adminUsername() });
+        return json({
+          authenticated: true, token: refreshed,
+          user: { id: "admin-1", name: adminUsername(), phone: adminUsername(), role: "admin", adminType: "super_admin", permissions: ["*"] }
+        }, 200, { "set-cookie": sessionCookie(refreshed) });
+      }
+      const { data: staff, error: staffError } = await db.from("admin_staff")
+        .select("id,username,permissions,is_active").eq("id", payload.userId).maybeSingle();
+      if (staffError) throw staffError;
+      if (!staff || !staff.is_active) {
+        await revokeToken(token);
+        return json({ authenticated: false }, 200, { "set-cookie": clearSessionCookie() });
+      }
       await revokeToken(token);
-      const refreshed = await issueToken({ userId: "admin-1", role: "admin", name: adminUsername() });
-      return json({ authenticated: true, token: refreshed, user: { id: "admin-1", name: adminUsername(), phone: adminUsername(), role: "admin" } }, 200, { "set-cookie": sessionCookie(refreshed) });
+      const refreshed = await issueToken({ userId: staff.id, role: "admin", name: staff.username });
+      await db.from("admin_staff").update({ last_login_at: new Date().toISOString() }).eq("id", staff.id);
+      return json({
+        authenticated: true, token: refreshed,
+        user: { id: staff.id, name: staff.username, phone: staff.username, role: "admin", adminType: "staff", permissions: staff.permissions || [] }
+      }, 200, { "set-cookie": sessionCookie(refreshed) });
     }
     const { data: user, error } = await db.from("users").select("id,name,phone,status,terms_accepted").eq("id", payload.userId).maybeSingle();
     if (error) throw error;
@@ -578,8 +601,29 @@ async function handle(req: Request): Promise<Response> {
         return json({ error: "Invalid credentials." }, 401);
       }
       const token = await issueToken({ userId: "admin-1", role: "admin", name: adminUsername() });
-      return json({ token, user: { id: "admin-1", name: adminUsername(), phone: adminUsername(), role: "admin" } }, 200, { "set-cookie": sessionCookie(token) });
+      return json({
+        token,
+        user: { id: "admin-1", name: adminUsername(), phone: adminUsername(), role: "admin", adminType: "super_admin", permissions: ["*"] }
+      }, 200, { "set-cookie": sessionCookie(token) });
     }
+
+    const { data: staffAdmin, error: staffAdminError } = await db.from("admin_staff")
+      .select("id,username,password_hash,permissions,is_active")
+      .ilike("username", identifier.trim().toLowerCase()).maybeSingle();
+    if (staffAdminError) throw staffAdminError;
+    if (staffAdmin) {
+      if (!staffAdmin.is_active || !(await verifyPassword(password, String(staffAdmin.password_hash)))) {
+        await recordAuthAttempt("login", "staff:" + identifier.toLowerCase(), ip);
+        return json({ error: "Invalid credentials." }, 401);
+      }
+      await db.from("admin_staff").update({ last_login_at: new Date().toISOString() }).eq("id", staffAdmin.id);
+      const token = await issueToken({ userId: staffAdmin.id, role: "admin", name: staffAdmin.username });
+      return json({
+        token,
+        user: { id: staffAdmin.id, name: staffAdmin.username, phone: staffAdmin.username, role: "admin", adminType: "staff", permissions: staffAdmin.permissions || [] }
+      }, 200, { "set-cookie": sessionCookie(token) });
+    }
+
     const normalized = normalizePhone(identifier);
     let query = await db.from("users").select("id,name,phone,password_hash,role,status,terms_accepted").eq("phone_normalized", normalized).maybeSingle();
     if (!query.data && !query.error) query = await db.from("users").select("id,name,phone,password_hash,role,status,terms_accepted").ilike("name", identifier).limit(1).maybeSingle();
@@ -594,6 +638,9 @@ async function handle(req: Request): Promise<Response> {
     return json({ token, user: { id: user.id, name: user.name, phone: user.phone, role: "customer", termsAccepted: Boolean(user.terms_accepted) } }, 200, { "set-cookie": sessionCookie(token) });
   }
   if (method === "POST" && route === "/auth/register") {
+    const controls = await getPlatformControls();
+    if (!controls.registrationEnabled) return json({ error: "New customer registration is temporarily disabled by ZENTRO Admin." }, 503);
+    if (controls.maintenanceMode) return json({ error: String(controls.maintenanceMessage || "ZENTRO is under maintenance.") }, 503);
     const body = await req.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const phone = typeof body.phone === "string" ? body.phone.trim() : "";
@@ -650,7 +697,7 @@ async function handle(req: Request): Promise<Response> {
     const stamp = new Date().toISOString();
     await db.from("activities").insert({ id: "act-" + crypto.randomUUID().slice(0, 8), user_id: userId, action: "Registered", plan_tier: "Member", status: "Completed", created_at: stamp });
     await db.from("notifications").insert({ id: "ntf-" + crypto.randomUUID().slice(0, 8), user_id: userId, title: "Welcome to ZENTRO", message: "Welcome " + name + "! Your ZENTRO account has been created.", type: "info", is_read: false, created_at: stamp });
-    if (REGISTRATION_BONUS_RELEASED && isAllowedAppRequest(req)) {
+    if (REGISTRATION_BONUS_RELEASED && controls.registrationBonusEnabled && isAllowedAppRequest(req)) {
       const { error: bonusError } = await db.rpc("zentro_grant_registration_bonus", { p_user_id: userId });
       if (bonusError) console.error("Registration bonus grant failed:", bonusError.message);
     }
