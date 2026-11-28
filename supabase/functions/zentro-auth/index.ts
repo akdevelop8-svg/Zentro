@@ -771,6 +771,7 @@ async function handle(req: Request): Promise<Response> {
     const paymentMethodId = typeof body.paymentMethodId === "string" ? body.paymentMethodId.trim() : "";
     const receiptDataUrl = typeof body.receiptDataUrl === "string" ? body.receiptDataUrl : "";
     const settings = await getPaymentSettings();
+    if (!settings.depositsEnabled) return json({ error: "Deposits are temporarily disabled by ZENTRO Admin." }, 503);
     if (!Number.isFinite(amountEtb) || Math.abs(amountEtb * 100 - Math.round(amountEtb * 100)) > 0.000001 || amountEtb < settings.minRechargeEtb || amountEtb > 1000000) return json({ error: "Deposit amount must use at most 2 decimal places and be within the allowed limit." }, 400);
     if (!/^[A-Z0-9-]{5,64}$/.test(referenceCode)) return json({ error: "Enter a valid bank transaction reference." }, 400);
     const methods = settings.depositMethods as Array<Record<string, unknown>>;
@@ -835,6 +836,7 @@ async function handle(req: Request): Promise<Response> {
     const amountEtb = Number(body.amountEtb);
     const paymentMethodId = typeof body.paymentMethodId === "string" ? body.paymentMethodId.trim() : "";
     const settings = await getPaymentSettings();
+    if (!settings.withdrawalsEnabled) return json({ error: "Withdrawals are temporarily disabled by ZENTRO Admin." }, 503);
     if (!Number.isFinite(amountEtb) || Math.abs(amountEtb * 100 - Math.round(amountEtb * 100)) > 0.000001 || amountEtb < settings.minWithdrawalEtb || amountEtb > 1000000) return json({ error: "Withdrawal amount must use at most 2 decimal places and be within the allowed limit." }, 400);
     if (!Number.isFinite(settings.withdrawalFeePercent) || settings.withdrawalFeePercent < 0 || settings.withdrawalFeePercent >= 100) return json({ error: "Withdrawal fee settings are invalid. Contact Admin." }, 503);
     if (settings.enforceWithdrawalHours) {
@@ -1683,6 +1685,8 @@ async function handle(req: Request): Promise<Response> {
       const planId = typeof body.planId === "string" ? body.planId.trim() : "";
       const plan = VIP_PLANS.find((item) => item.id === planId);
       if (!plan) return json({ error: "Choose a valid Daily VIP plan." }, 400);
+      const controls = await getPlatformControls();
+      if (controls.vipPlans?.[plan.id] === false) return json({ error: "This Daily VIP plan is temporarily unavailable." }, 403);
       const id = "vip-" + crypto.randomUUID().slice(0, 12);
       const { data, error } = await db.rpc("zentro_buy_vip_plan", {
         p_user_id: auth.userId, p_id: id, p_plan_id: plan.id, p_tier: plan.tier,
@@ -1720,6 +1724,8 @@ async function handle(req: Request): Promise<Response> {
       const planId = typeof body.planId === "string" ? body.planId.trim() : "";
       const plan = WELFARE_PLANS.find((item) => item.id === planId);
       if (!plan) return json({ error: "Choose a valid Welfare plan." }, 400);
+      const controls = await getPlatformControls();
+      if (controls.welfarePlans?.[plan.id] === false) return json({ error: "This Welfare plan is temporarily unavailable." }, 403);
       const id = "wel-" + crypto.randomUUID().slice(0, 12);
       const { data, error } = await db.rpc("zentro_buy_welfare_plan", {
         p_user_id: auth.userId, p_id: id, p_plan_id: plan.id, p_plan_name: plan.name,
@@ -1770,7 +1776,7 @@ async function handle(req: Request): Promise<Response> {
     if (!auth) return json({ error: "Authentication required." }, 401);
     if (auth.role !== "customer") return json({ error: "Customer account required." }, 403);
     const settings = await getPaymentSettings();
-    if (settings.dailyCheckInEtb <= 0) return json({ error: "Daily check-in reward is not enabled." }, 503);
+    if (!settings.dailyCheckInEnabled || settings.dailyCheckInEtb <= 0) return json({ error: "Daily check-in reward is not enabled by ZENTRO Admin." }, 503);
     const { data, error } = await db.rpc("zentro_claim_daily_checkin", {
       p_user_id: auth.userId, p_reward: settings.dailyCheckInEtb
     });
@@ -1780,6 +1786,8 @@ async function handle(req: Request): Promise<Response> {
 
   if (method === "POST" && route === "/gift-code") {
     if (!GIFT_CODE_REDEMPTION_RELEASED || !isAllowedAppRequest(req)) return json({ error: "Gift code redemption is available only from an approved ZENTRO application domain." }, 503);
+    const controls = await getPlatformControls();
+    if (!controls.giftCodesEnabled) return json({ error: "Gift code redemption is temporarily disabled by ZENTRO Admin." }, 503);
     const auth = await getAuth(req);
     if (!auth) return json({ error: "Authentication required." }, 401);
     if (auth.role !== "customer") return json({ error: "Customer account required." }, 403);
