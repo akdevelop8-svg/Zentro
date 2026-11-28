@@ -1179,13 +1179,22 @@ async function handle(req: Request): Promise<Response> {
   }
 
   if (method === "GET" && route === "/admin/notifications") {
+    const auth = await getAuth(req);
+    if (!auth) return json({ error: "Administrator authentication required." }, 401);
+    const allowedTypes: string[] = [];
+    if (await hasAdminPermission(auth, "customers.view")) allowedTypes.push("vip_purchase", "welfare_purchase");
+    if (await hasAdminPermission(auth, "deposits.view")) allowedTypes.push("deposit_request");
+    if (await hasAdminPermission(auth, "withdrawals.view")) allowedTypes.push("withdrawal_request");
+    if (!allowedTypes.length) return json({ notifications: [], unreadCount: 0 });
     const [notificationsRes, unreadRes] = await Promise.all([
       db.from("admin_notifications")
         .select("id,event_type,title,message,reference_id,customer_id,customer_name,amount_etb,target_section,is_read,created_at")
+        .in("event_type", allowedTypes)
         .order("created_at", { ascending: false })
         .limit(30),
       db.from("admin_notifications")
         .select("id", { count: "exact", head: true })
+        .in("event_type", allowedTypes)
         .eq("is_read", false)
     ]);
     if (notificationsRes.error) throw notificationsRes.error;
@@ -1209,19 +1218,27 @@ async function handle(req: Request): Promise<Response> {
   }
 
   if (method === "POST" && route === "/admin/notifications/read") {
+    const auth = await getAuth(req);
+    if (!auth) return json({ error: "Administrator authentication required." }, 401);
+    const allowedTypes: string[] = [];
+    if (await hasAdminPermission(auth, "customers.view")) allowedTypes.push("vip_purchase", "welfare_purchase");
+    if (await hasAdminPermission(auth, "deposits.view")) allowedTypes.push("deposit_request");
+    if (await hasAdminPermission(auth, "withdrawals.view")) allowedTypes.push("withdrawal_request");
+    if (!allowedTypes.length) return json({ ok: true, markedRead: 0 });
     const body = await req.json().catch(() => ({}));
     let query = db.from("admin_notifications")
       .update({ is_read: true })
-      .eq("is_read", false);
-    if (body.markAll === true) {
-      // Mark all current admin notifications as read.
-    } else if (Array.isArray(body.notificationIds) &&
-               body.notificationIds.length > 0 &&
-               body.notificationIds.length <= 100 &&
-               body.notificationIds.every((id: unknown) => typeof id === "string")) {
-      query = query.in("id", body.notificationIds);
-    } else {
-      return json({ error: "Select one or more notifications to mark as read." }, 400);
+      .eq("is_read", false)
+      .in("event_type", allowedTypes);
+    if (body.markAll !== true) {
+      if (Array.isArray(body.notificationIds) &&
+          body.notificationIds.length > 0 &&
+          body.notificationIds.length <= 100 &&
+          body.notificationIds.every((id: unknown) => typeof id === "string")) {
+        query = query.in("id", body.notificationIds);
+      } else {
+        return json({ error: "Select one or more notifications to mark as read." }, 400);
+      }
     }
     const { data, error } = await query.select("id");
     if (error) throw error;
@@ -1867,12 +1884,19 @@ async function handle(req: Request): Promise<Response> {
     if (auth.role !== "admin") visibleQuery = visibleQuery.or("target_user_id.is.null,target_user_id.eq." + auth.userId);
     const { data: visibleBroadcast, error: visibilityError } = await visibleQuery.limit(1).maybeSingle();
     if (visibilityError) throw visibilityError;
-    if (!visibleBroadcast) {
+    if (visibleBroadcast) {
+      if (auth.role === "admin" && !(await hasAdminPermission(auth, "broadcasts.view"))) {
+        return json({ error: "Your Staff Admin account cannot view broadcast attachments." }, 403);
+      }
+    } else {
       let depositQuery = db.from("deposit_requests").select("id,user_id").eq("receipt_filename", filename);
       if (auth.role !== "admin") depositQuery = depositQuery.eq("user_id", auth.userId);
       const { data: visibleDeposit, error: depositVisibilityError } = await depositQuery.limit(1).maybeSingle();
       if (depositVisibilityError) throw depositVisibilityError;
       if (!visibleDeposit) return json({ error: "File not found." }, 404);
+      if (auth.role === "admin" && !(await hasAdminPermission(auth, "deposits.view"))) {
+        return json({ error: "Your Staff Admin account cannot view deposit receipts." }, 403);
+      }
       bucket = "zentro-deposits";
     }
     const { data: file, error: downloadError } = await db.storage.from(bucket).download(filename);
