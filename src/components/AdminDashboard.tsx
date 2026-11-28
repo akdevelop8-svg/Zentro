@@ -1462,7 +1462,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* ADDITIVE PLATFORM CONTROLS: existing admin sections remain unchanged. */}
           {section === 'control_center' && (
-            <AdminControlCenter isSuperAdmin={isSuperAdmin} />
+            <AdminControlCenter isSuperAdmin={isSuperAdmin} canManageControls={canAdminPermission('controls.manage')} />
           )}
 
           {/* 7. PAYMENT SETTINGS */}
