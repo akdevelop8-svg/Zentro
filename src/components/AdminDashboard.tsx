@@ -250,6 +250,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleToggleCustomerStatus = async (cust: AdminCustomerSummary) => {
+    if (!canAdminPermission('customers.manage')) return;
     const nextStatus = cust.status === 'Active' ? 'Suspended' : 'Active';
     try {
       await apiAdminToggleCustomerStatus(cust.id, nextStatus);
@@ -266,6 +267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Deposit handlers
   const handleApproveDeposit = async (dep: DepositRequestItem) => {
+    if (!canAdminPermission('deposits.review')) return;
     if (!window.confirm(`Confirm you checked the bank statement and received ${dep.amountEtb.toLocaleString()} ETB for this deposit? Approval credits the customer's wallet.`)) return;
     try {
       await apiAdminApproveDeposit(dep.id);
@@ -278,7 +280,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleRejectDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rejectDepositTarget) return;
+    if (!rejectDepositTarget || !canAdminPermission('deposits.review')) return;
     try {
       await apiAdminRejectDeposit(rejectDepositTarget.id, rejectDepositReason.trim());
       setRejectDepositTarget(null);
@@ -292,6 +294,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Withdrawal handlers
   const handleApproveWithdrawal = async (wd: WithdrawalRequestItem) => {
+    if (!canAdminPermission('withdrawals.review')) return;
     try {
       await apiAdminApproveWithdrawal(wd.id);
       showNotice(true, 'Withdrawal approved.');
@@ -302,6 +305,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleProcessWithdrawal = async (wd: WithdrawalRequestItem) => {
+    if (!canAdminPermission('withdrawals.review')) return;
     if (!window.confirm(`Confirm ${wd.netAmountEtb.toLocaleString()} ETB has already been sent to ${wd.customerAccountName} (${wd.customerAccountNumber})? This marks the payout completed.`)) return;
     try {
       await apiAdminProcessWithdrawal(wd.id);
@@ -314,7 +318,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleRejectWithdrawalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rejectWdTarget) return;
+    if (!rejectWdTarget || !canAdminPermission('withdrawals.review')) return;
     try {
       await apiAdminRejectWithdrawal(rejectWdTarget.id, rejectWdReason.trim());
       setRejectWdTarget(null);
@@ -383,6 +387,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAdminPermission('broadcasts.manage')) return;
     try {
       await apiAdminSendBroadcast({
         title: broadcastTitle.trim(),
@@ -442,6 +447,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSavePaymentSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAdminPermission('settings.manage')) return;
     if (!paymentDraft) return;
     try {
       const saved = await apiAdminUpdatePaymentSettings(paymentDraft);
@@ -454,7 +460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleSaveRewardSettings = async () => {
-    if (!paymentDraft) return;
+    if (!paymentDraft || !canAdminPermission('settings.manage')) return;
     try {
       const saved = await apiAdminUpdateRewardSettings({
         registrationBonusEtb: paymentDraft.registrationBonusEtb,
@@ -476,6 +482,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleCreateGiftCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAdminPermission('gift_codes.manage')) return;
     setGiftCreating(true);
     setIssuedGiftCode(null);
     try {
@@ -495,7 +502,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleRevokeGiftCode = async (gift: GiftCodeItem) => {
-    if (gift.status !== 'Active') return;
+    if (!canAdminPermission('gift_codes.manage') || gift.status !== 'Active') return;
     if (!window.confirm(`Revoke gift code ${gift.code}? This cannot be undone.`)) return;
     try {
       await apiAdminRevokeGiftCode(gift.code);
@@ -894,13 +901,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <Eye className="h-3.5 w-3.5" />
                               <span>Details</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCustomerStatus(cust)}
-                              className="min-h-[34px] px-3 rounded-lg border border-slate-200 hover:border-blue-600 text-xs font-semibold text-slate-900 cursor-pointer"
-                            >
-                              {cust.status === 'Active' ? 'Suspend' : 'Activate'}
-                            </button>
+                            {canAdminPermission('customers.manage') && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCustomerStatus(cust)}
+                                className="min-h-[34px] px-3 rounded-lg border border-slate-200 hover:border-blue-600 text-xs font-semibold text-slate-900 cursor-pointer"
+                              >
+                                {cust.status === 'Active' ? 'Suspend' : 'Activate'}
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -1011,23 +1020,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                         {dep.status === 'Pending' && (
                           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={() => handleApproveDeposit(dep)}
-                              className="min-h-[38px] px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
-                            >
-                              Approve Deposit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRejectDepositTarget(dep);
-                                setRejectDepositReason('');
-                              }}
-                              className="min-h-[38px] px-4 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold cursor-pointer"
-                            >
-                              Reject
-                            </button>
+                            {canAdminPermission('deposits.review') && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveDeposit(dep)}
+                                  className="min-h-[38px] px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  Approve Deposit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRejectDepositTarget(dep);
+                                    setRejectDepositReason('');
+                                  }}
+                                  className="min-h-[38px] px-4 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </article>
@@ -1130,7 +1143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                       </div>
 
-                      {(wd.status === 'Pending' || wd.status === 'Approved') && (
+                      {(wd.status === 'Pending' || wd.status === 'Approved') && canAdminPermission('withdrawals.review') && (
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                           {wd.status === 'Pending' && (
                             <button
@@ -1232,33 +1245,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenFeedback(fb)}
-                          className="min-h-[36px] px-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Open &amp; Reply
-                        </button>
-                        {fb.status === 'Unread' && (
+                      {canAdminPermission('feedback.manage') && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                           <button
                             type="button"
-                            onClick={() => handleMarkFeedbackStatus(fb.id, 'Read')}
-                            className="min-h-[36px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                            onClick={() => handleOpenFeedback(fb)}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
                           >
-                            Mark Read
+                            Open &amp; Reply
                           </button>
-                        )}
-                        {fb.status !== 'Resolved' && (
-                          <button
-                            type="button"
-                            onClick={() => handleMarkFeedbackStatus(fb.id, 'Resolved')}
-                            className="min-h-[36px] px-3.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 cursor-pointer"
-                          >
-                            Mark Resolved
-                          </button>
-                        )}
-                      </div>
+                          {fb.status === 'Unread' && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkFeedbackStatus(fb.id, 'Read')}
+                              className="min-h-[36px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                            >
+                              Mark Read
+                            </button>
+                          )}
+                          {fb.status !== 'Resolved' && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkFeedbackStatus(fb.id, 'Resolved')}
+                              className="min-h-[36px] px-3.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 cursor-pointer"
+                            >
+                              Mark Resolved
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </article>
                   ))
                 )}
