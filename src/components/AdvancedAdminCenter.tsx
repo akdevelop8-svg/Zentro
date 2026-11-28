@@ -20,6 +20,7 @@ import { AdminPlanItem, AdminSessionItem, AdminTransactionFlag } from '../types/
 import { fileToBase64DataUrl } from '../utils/zentroLogic';
 
 type Tab = 'plans' | 'limits' | 'reports' | 'flags' | 'wallet' | 'security';
+type NumericOperationKey = 'dailyDepositLimitEtb' | 'dailyWithdrawalLimitEtb' | 'maxDepositPerTransactionEtb' | 'maxWithdrawalPerTransactionEtb' | 'highValueApprovalThresholdEtb';
 type Props = { isSuperAdmin: boolean; permissions?: string[] };
 
 const inputClass = 'w-full min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-blue-600';
@@ -194,7 +195,7 @@ export const AdvancedAdminCenter: React.FC<Props> = ({ isSuperAdmin, permissions
     try { setAnnouncementImage(await fileToBase64DataUrl(file)); show(true, 'Announcement image ready. Save the settings to publish it.'); }
     catch (error) { show(false, (error as Error).message); }
   };
-  const exportReport = async (kind: 'deposits' | 'withdrawals' | 'customers' | 'commissions' | 'plan-sales') => {
+  const exportReport = async (kind: 'deposits' | 'withdrawals' | 'customers' | 'commissions' | 'plan-sales' | 'welfare-sales') => {
     try {
       const result = await apiAdminExportReport(kind, period);
       downloadCsv(`zentro-${kind}-${period}.csv`, result.items);
@@ -235,7 +236,7 @@ export const AdvancedAdminCenter: React.FC<Props> = ({ isSuperAdmin, permissions
     catch (error) { show(false, (error as Error).message); }
   };
 
-  const amountInput = (label: string, key: keyof AdminOperationsSettings) => (
+  const amountInput = (label: string, key: NumericOperationKey) => (
     <label className="block space-y-1">
       <span className="text-[11px] font-semibold text-slate-700">{label} (ETB, 0 = no limit)</span>
       <input className={inputClass} type="number" min="0" step="0.01" value={Number(ops[key] || 0)} onChange={(event) => setOps((prev) => ({ ...prev, [key]: Number(event.target.value) }))} />
@@ -256,7 +257,7 @@ export const AdvancedAdminCenter: React.FC<Props> = ({ isSuperAdmin, permissions
       {tab === 'plans' && has('plans.view') && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
-            **Important:** Saving a plan price, daily profit, or duration updates both new purchases and existing customer plan records. Amounts already credited to customer wallets are not reversed or re-credited. Deactivation hides the plan from new purchases but keeps its history.
+            <strong>Important:</strong> Saving a plan price, daily profit, or duration updates both new purchases and existing customer plan records. Amounts already credited to customer wallets are not reversed or re-credited. Deactivation hides the plan from new purchases but keeps its history.
           </div>
           {has('plans.manage') && <form onSubmit={createPlan} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
             <h2 className="font-bold text-sm">Add a plan</h2>
@@ -341,6 +342,7 @@ export const AdvancedAdminCenter: React.FC<Props> = ({ isSuperAdmin, permissions
             <button className={secondaryClass} type="button" onClick={() => void exportReport('customers')}>Export registrations CSV</button>
             <button className={secondaryClass} type="button" onClick={() => void exportReport('commissions')}>Export commissions CSV</button>
             <button className={secondaryClass} type="button" onClick={() => void exportReport('plan-sales')}>Export VIP plan sales CSV</button>
+            <button className={secondaryClass} type="button" onClick={() => void exportReport('welfare-sales')}>Export Welfare sales CSV</button>
           </div>
         </div>
       )}
