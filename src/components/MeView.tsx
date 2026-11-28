@@ -183,7 +183,7 @@ export const MeView: React.FC<MeViewProps> = ({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 shrink-0">
             <button
               type="button"
-              disabled={!BANK_TRANSFER_FEATURES_ENABLED}
+              disabled={!BANK_TRANSFER_FEATURES_ENABLED || settings.depositsEnabled === false}
               onClick={() => onOpenModal({ type: 'recharge' })}
               className="min-h-[32px] sm:min-h-[36px] px-2.5 rounded-lg sm:rounded-xl bg-blue-700 text-white text-[11px] sm:text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -191,7 +191,7 @@ export const MeView: React.FC<MeViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!BANK_TRANSFER_FEATURES_ENABLED}
+              disabled={!BANK_TRANSFER_FEATURES_ENABLED || settings.withdrawalsEnabled === false}
               onClick={() => onOpenModal({ type: 'withdraw' })}
               className="min-h-[32px] sm:min-h-[36px] px-2.5 rounded-lg sm:rounded-xl border border-blue-700 bg-white text-blue-800 text-[11px] sm:text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -234,7 +234,7 @@ export const MeView: React.FC<MeViewProps> = ({
         </div>
       </section>
 
-      {FINANCIAL_FEATURES_ENABLED && settings.dailyCheckInEtb > 0 && (
+      {FINANCIAL_FEATURES_ENABLED && settings.dailyCheckInEnabled !== false && settings.dailyCheckInEtb > 0 && (
         <section
         aria-label="Daily Check-in"
         className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs space-y-3"
