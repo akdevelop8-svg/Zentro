@@ -198,3 +198,84 @@ end;
 $$;
 revoke all on function public.zentro_buy_welfare_plan(text,text,text,text,numeric,numeric,integer) from public, anon, authenticated;
 grant execute on function public.zentro_buy_welfare_plan(text,text,text,text,numeric,numeric,integer) to service_role;
+
+
+-- Apply an Admin plan edit atomically to the catalogue and every existing VIP/Welfare purchase.
+create or replace function public.zentro_admin_update_plan(
+  p_plan_id text,
+  p_name text,
+  p_investment numeric,
+  p_daily_income numeric,
+  p_duration_days integer,
+  p_is_active boolean,
+  p_admin text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_plan public.admin_plan_catalog%rowtype;
+  v_changed integer := 0;
+  v_now timestamptz := clock_timestamp();
+begin
+  if p_name is null or length(btrim(p_name)) < 1 or length(btrim(p_name)) > 80 then
+    raise exception 'Plan name must be between 1 and 80 characters';
+  end if;
+  if p_investment is null or p_investment <= 0 or p_investment > 100000000 or
+     p_daily_income is null or p_daily_income <= 0 or p_daily_income > 100000000 or
+     p_duration_days is null or p_duration_days < 1 or p_duration_days > 365 then
+    raise exception 'Invalid plan price, daily income or duration';
+  end if;
+  select * into v_plan from public.admin_plan_catalog where id = p_plan_id for update;
+  if not found then raise exception 'Plan not found'; end if;
+
+  update public.admin_plan_catalog
+     set name = btrim(p_name),
+         tier = case when v_plan.plan_type = 'vip' then btrim(p_name) else tier end,
+         label = case when v_plan.plan_type = 'vip' then btrim(p_name) else label end,
+         investment_etb = p_investment,
+         daily_income_etb = p_daily_income,
+         duration_days = p_duration_days,
+         is_active = p_is_active,
+         updated_at = v_now
+   where id = p_plan_id;
+
+  if v_plan.plan_type = 'vip' then
+    update public.purchased_plans
+       set tier = btrim(p_name),
+           investment_etb = p_investment,
+           daily_income_etb = p_daily_income,
+           cycle_days = greatest(p_duration_days, claimed_days),
+           expires_at = purchased_at + make_interval(days => greatest(p_duration_days, claimed_days)),
+           status = case
+             when claimed_days >= greatest(p_duration_days, claimed_days) or
+                  purchased_at + make_interval(days => greatest(p_duration_days, claimed_days)) <= v_now
+             then 'Expired' else 'Active' end
+     where plan_id = p_plan_id;
+    get diagnostics v_changed = row_count;
+  else
+    update public.welfare_enrollments
+       set plan_name = btrim(p_name),
+           investment_etb = p_investment,
+           daily_amount_etb = p_daily_income,
+           duration_days = greatest(p_duration_days, claimed_days),
+           matures_at_ms = started_at_ms + (greatest(p_duration_days, claimed_days)::bigint * 86400000)
+     where plan_id = p_plan_id;
+    get diagnostics v_changed = row_count;
+  end if;
+
+  insert into public.audit_logs(id, actor, action, target, details, created_at)
+  values (
+    'aud-' || substr(gen_random_uuid()::text,1,12), p_admin,
+    'Plan updated for all customers', p_plan_id,
+    'Price=' || p_investment::text || '; daily=' || p_daily_income::text ||
+    '; duration=' || p_duration_days::text || '; existing purchases updated=' || v_changed::text ||
+    '. Previously credited wallet transactions were not reversed or re-credited.',
+    v_now
+  );
+  return jsonb_build_object('ok',true,'changedExisting',v_changed,'planType',v_plan.plan_type);
+end;
+$$;
+revoke all on function public.zentro_admin_update_plan(text,text,numeric,numeric,integer,boolean,text) from public, anon, authenticated;
+grant execute on function public.zentro_admin_update_plan(text,text,numeric,numeric,integer,boolean,text) to service_role;
