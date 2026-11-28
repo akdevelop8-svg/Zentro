@@ -334,6 +334,7 @@ const ADMIN_PERMISSION_CATALOG = [
   { key: "controls.view", label: "View platform control center" },
   { key: "controls.manage", label: "Change platform controls" },
   { key: "audit.view", label: "View audit history" },
+  { key: "advanced.view", label: "Open advanced Admin Operations console" },
   { key: "plans.view", label: "View and manage plan catalogue" },
   { key: "plans.manage", label: "Create, edit, and deactivate plans (including existing purchases)" },
   { key: "operations.view", label: "View transaction limits, schedules, and controls" },
