@@ -19,17 +19,23 @@ import { AuthSessionUser } from '../types/zentro';
 
 interface AuthViewProps {
   registrationBonusEtb: number;
+  registrationEnabled?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
   initialReferralCode?: string;
   onAuthSuccess: (user: AuthSessionUser) => void;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({
   registrationBonusEtb,
+  registrationEnabled = true,
+  maintenanceMode = false,
+  maintenanceMessage = '',
   initialReferralCode = '',
   onAuthSuccess,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>(
-    initialReferralCode ? 'register' : 'login'
+    registrationEnabled && initialReferralCode ? 'register' : 'login'
   );
 
   // Login state (same page for Customer and Admin)
@@ -60,11 +66,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [setupLoading, setSetupLoading] = useState(false);
 
   useEffect(() => {
-    if (initialReferralCode) {
+    if (registrationEnabled && initialReferralCode) {
       setMode('register');
       setRegInvite(initialReferralCode);
+    } else if (!registrationEnabled) {
+      setMode('login');
     }
-  }, [initialReferralCode]);
+  }, [initialReferralCode, registrationEnabled]);
 
   useEffect(() => {
     let active = true;
@@ -145,6 +153,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <BrandLogo size="lg" showTagline />
         </div>
 
+        {maintenanceMode && (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <strong className="block">ZENTRO Maintenance</strong>
+            <span>{maintenanceMessage || 'Customer services are temporarily unavailable.'}</span>
+          </div>
+        )}
+
+        {!registrationEnabled && (
+          <div role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+            New customer registration is temporarily closed. Existing users and administrators can still sign in.
+          </div>
+        )}
+
         <section
           aria-label="Authentication"
           className="rounded-3xl border border-amber-200/90 bg-white p-6 sm:p-7 shadow-sm space-y-5 relative overflow-hidden"
@@ -157,7 +178,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           <div
             role="tablist"
             aria-label="Authentication mode"
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100"
+            className={`grid ${registrationEnabled ? 'grid-cols-2' : 'grid-cols-1'} gap-1 p-1 rounded-xl bg-slate-100`}
           >
             <button
               type="button"
@@ -175,7 +196,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             >
               Login
             </button>
-            <button
+            {registrationEnabled && (            <button
               type="button"
               role="tab"
               aria-selected={mode === 'register'}
@@ -190,7 +211,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               }`}
             >
               Register
-            </button>
+            </button>)}
           </div>
 
           {setupSuccess && (
