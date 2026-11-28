@@ -345,6 +345,9 @@ export default function App() {
             welfarePlans={customerProfile.welfarePlans}
             walletBalanceEtb={customerProfile.user.walletBalanceEtb}
             welfareVaultEtb={welfareVaultEtb}
+            depositsEnabled={customerProfile.paymentSettings.depositsEnabled !== false}
+            withdrawalsEnabled={customerProfile.paymentSettings.withdrawalsEnabled !== false}
+            giftCodesEnabled={customerProfile.paymentSettings.giftCodesEnabled !== false}
             onOpenModal={setActiveModal}
           />
         )}
