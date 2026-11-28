@@ -1246,6 +1246,9 @@ async function handle(req: Request): Promise<Response> {
   }
 
   if (method === "GET" && route === "/admin/overview") {
+    const auth = await getAuth(req);
+    if (!auth) return json({ error: "Administrator authentication required." }, 401);
+    const canViewAudit = await hasAdminPermission(auth, "audit.view");
     const [customers, active, deposits, withdrawals, unread, broadcasts, audit] = await Promise.all([
       db.from("users").select("id", { count: "exact", head: true }).eq("role", "customer"),
       db.from("users").select("id", { count: "exact", head: true }).eq("role", "customer").eq("status", "Active"),
@@ -1263,9 +1266,9 @@ async function handle(req: Request): Promise<Response> {
       pendingWithdrawals: withdrawals.count || 0,
       unreadFeedback: unread.count || 0,
       totalBroadcasts: broadcasts.count || 0,
-      recentAuditLogs: (audit.data || []).map((a) => ({
+      recentAuditLogs: canViewAudit ? (audit.data || []).map((a) => ({
         id: a.id, actor: a.actor, action: a.action, target: a.target, details: a.details, timestamp: a.created_at
-      })),
+      })) : [],
     });
   }
 
