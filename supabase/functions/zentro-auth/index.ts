@@ -681,6 +681,19 @@ async function handle(req: Request): Promise<Response> {
     const auth = await getAuth(req);
     if (!auth) return json({ error: "Authentication required." }, 401);
     if (auth.role !== "customer") return json({ error: "Customer account required." }, 403);
+
+    const [vipPlans, welfarePlans] = await Promise.all([
+      db.from("purchased_plans").select("id").eq("user_id", auth.userId).limit(1),
+      db.from("welfare_enrollments").select("id").eq("user_id", auth.userId).limit(1)
+    ]);
+    if (vipPlans.error) throw vipPlans.error;
+    if (welfarePlans.error) throw welfarePlans.error;
+    if (!(vipPlans.data?.length) && !(welfarePlans.data?.length)) {
+      return json({
+        error: "Purchase at least one Daily VIP or Welfare plan before requesting a withdrawal."
+      }, 403);
+    }
+
     const body = await req.json().catch(() => ({}));
     const amountEtb = Number(body.amountEtb);
     const paymentMethodId = typeof body.paymentMethodId === "string" ? body.paymentMethodId.trim() : "";
@@ -712,6 +725,9 @@ async function handle(req: Request): Promise<Response> {
       p_account_name: user.bank_account_name, p_account_number: user.bank_account_number
     });
     if (error) {
+      if (String(error.message || "").includes("Purchase at least one Daily VIP or Welfare plan")) {
+        return json({ error: "Purchase at least one Daily VIP or Welfare plan before requesting a withdrawal." }, 403);
+      }
       if (String(error.message || "").includes("Insufficient wallet balance")) return json({ error: "Insufficient wallet balance." }, 400);
       throw error;
     }
