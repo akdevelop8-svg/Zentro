@@ -204,31 +204,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const loadAllAdminData = useCallback(async () => {
+    const can = (permission: string) =>
+      isSuperAdmin || Boolean(currentUser.permissions?.includes(permission));
     try {
-      const [ov, custRes, fbRes, brdRes, audRes, giftRes, financeRes] = await Promise.all([
-        apiAdminOverview(),
-        apiAdminCustomers(customerQuery, statusFilter),
-        apiAdminFeedback(),
-        apiAdminBroadcasts(),
-        apiAdminAuditLogs(),
-        apiAdminGiftCodes(),
-        BANK_TRANSFER_FEATURES_ENABLED
-          ? Promise.all([apiAdminDeposits(), apiAdminWithdrawals(), apiAdminGetPaymentSettings()])
-          : Promise.resolve(null),
+      const [
+        ov, custRes, fbRes, brdRes, audRes, giftRes,
+        depositRes, withdrawalRes, paymentRes,
+      ] = await Promise.all([
+        can('dashboard.view') ? apiAdminOverview() : Promise.resolve(null),
+        can('customers.view') ? apiAdminCustomers(customerQuery, statusFilter) : Promise.resolve(null),
+        can('feedback.view') ? apiAdminFeedback() : Promise.resolve(null),
+        can('broadcasts.view') ? apiAdminBroadcasts() : Promise.resolve(null),
+        can('audit.view') ? apiAdminAuditLogs() : Promise.resolve(null),
+        can('gift_codes.view') ? apiAdminGiftCodes() : Promise.resolve(null),
+        BANK_TRANSFER_FEATURES_ENABLED && can('deposits.view') ? apiAdminDeposits() : Promise.resolve(null),
+        BANK_TRANSFER_FEATURES_ENABLED && can('withdrawals.view') ? apiAdminWithdrawals() : Promise.resolve(null),
+        BANK_TRANSFER_FEATURES_ENABLED && can('settings.view') ? apiAdminGetPaymentSettings() : Promise.resolve(null),
       ]);
-      setOverview(ov);
-      setCustomers(custRes.customers);
-      setDeposits(financeRes?.[0].deposits ?? []);
-      setWithdrawals(financeRes?.[1].withdrawals ?? []);
-      setFeedbackList(fbRes.feedback);
-      setBroadcasts(brdRes.broadcasts);
-      setPaymentDraft(financeRes?.[2] ?? null);
-      setGiftCodes(giftRes.giftCodes);
-      setAuditLogs(audRes.auditLogs);
+      if (ov) setOverview(ov);
+      setCustomers(custRes?.customers ?? []);
+      setFeedbackList(fbRes?.feedback ?? []);
+      setBroadcasts(brdRes?.broadcasts ?? []);
+      setAuditLogs(audRes?.auditLogs ?? []);
+      setGiftCodes(giftRes?.giftCodes ?? []);
+      setDeposits(depositRes?.deposits ?? []);
+      setWithdrawals(withdrawalRes?.withdrawals ?? []);
+      if (paymentRes) setPaymentDraft(paymentRes);
     } catch (err) {
       showNotice(false, (err as Error).message);
     }
-  }, [customerQuery, statusFilter]);
+  }, [customerQuery, statusFilter, currentUser.id, currentUser.permissions?.join(',')]);
 
   useEffect(() => {
     loadAllAdminData();
