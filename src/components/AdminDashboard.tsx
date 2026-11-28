@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { AdminControlCenter } from './AdminControlCenter';
+import { AdvancedAdminCenter } from './AdvancedAdminCenter';
 import {
   apiAdminApproveDeposit,
   apiAdminApproveWithdrawal,
@@ -91,6 +92,7 @@ const ADMIN_NAV: {
   { id: 'rewards', label: 'Gift Codes & Rewards', icon: Gift, permission: 'gift_codes.view' },
   { id: 'audit', label: 'Admin Activity / Audit Log', icon: ClipboardList, permission: 'audit.view' },
   { id: 'control_center', label: 'Admin Control Center', icon: SlidersHorizontal, permission: 'controls.view' },
+  { id: 'advanced', label: 'Advanced Admin Operations', icon: SlidersHorizontal, permission: 'advanced.view' },
 ];
 
 const ACTIVE_ADMIN_NAV = ADMIN_NAV.filter(({ id }) =>
@@ -1485,6 +1487,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <AdminControlCenter isSuperAdmin={isSuperAdmin} canManageControls={canAdminPermission('controls.manage')} />
           )}
 
+          {section === 'advanced' && canAdminPermission('advanced.view') && (
+            <AdvancedAdminCenter isSuperAdmin={isSuperAdmin} permissions={currentUser.permissions ?? []} />
+          )}
+
           {/* 7. PAYMENT SETTINGS */}
           {BANK_TRANSFER_FEATURES_ENABLED && section === 'payment_settings' && paymentDraft && (
             <section className="space-y-4">
@@ -2093,6 +2099,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ))}
               </div>
             </div>
+
+            {canAdminPermission('wallet.view') && selectedCustomerDetail.walletTransactions && (
+              <div className="space-y-2 text-xs">
+                <h3 className="font-bold text-slate-950">Wallet Transaction Ledger ({selectedCustomerDetail.walletTransactions.length})</h3>
+                <div className="max-h-56 overflow-y-auto space-y-1.5">
+                  {selectedCustomerDetail.walletTransactions.map((tx) => (
+                    <div key={tx.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0"><strong>{tx.type.replace(/_/g, ' ')}</strong><span className="block text-[10px] text-slate-500">{tx.referenceId} · {tx.status} · {tx.createdAt}</span></span>
+                      <span className="text-right font-mono"><strong>{tx.amountEtb.toLocaleString()} ETB</strong><span className="block text-[10px] text-slate-500">{tx.balanceBeforeEtb.toLocaleString()} → {tx.balanceAfterEtb.toLocaleString()}</span></span>
+                    </div>
+                  ))}
+                  {selectedCustomerDetail.walletTransactions.length === 0 && <p className="text-slate-500">No wallet transactions recorded.</p>}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5 text-xs">
               <h3 className="font-bold text-slate-950">
