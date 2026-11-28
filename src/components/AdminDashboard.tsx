@@ -779,30 +779,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   
                   )}
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-base font-bold text-slate-950">
-                      Recent Audit Logs
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setSection('audit')}
-                      className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
-                    >
-                      View all
-                    </button>
+                {canAdminPermission('audit.view') && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-base font-bold text-slate-950">
+                        Recent Audit Logs
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setSection('audit')}
+                        className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        View all
+                      </button>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {(overview?.recentAuditLogs ?? []).slice(0, 4).map((log) => (
+                        <div key={log.id} className="py-2">
+                          <p className="text-xs font-semibold text-slate-950">{log.action}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {log.target} · <span className="font-mono">{log.timestamp}</span>
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="divide-y divide-slate-100">
-                    {(overview?.recentAuditLogs ?? []).slice(0, 4).map((log) => (
-                      <div key={log.id} className="py-2">
-                        <p className="text-xs font-semibold text-slate-950">{log.action}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {log.target} · <span className="font-mono">{log.timestamp}</span>
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                )}
               </div>
             </section>
           )}
