@@ -17,6 +17,7 @@ import {
   PaymentSettings,
   VipPlan,
   WithdrawalRequestItem,
+  WelfarePlan,
 } from '../types/zentro';
 
 // Bank deposit/withdrawal are separately gated from plans, rewards, and commissions.
@@ -132,7 +133,7 @@ export async function apiRegister(payload: {
 }
 
 export async function apiGetPublicPaymentSettings(): Promise<
-  PaymentSettings & { vipPlans: VipPlan[] }
+  PaymentSettings & { vipPlans: VipPlan[]; welfarePlans: WelfarePlan[] }
 > {
   return apiRequest('/payment-settings');
 }
