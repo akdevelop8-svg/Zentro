@@ -941,6 +941,186 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
+  if (route === "/admin/control-center" && method === "GET") {
+    const controls = await getPlatformControls();
+    const paymentSettings = await getPaymentSettings();
+    return json({
+      controls, paymentSettings, vipPlans: VIP_PLANS, welfarePlans: WELFARE_PLANS,
+      permissionCatalog: ADMIN_PERMISSION_CATALOG
+    });
+  }
+
+  if (route === "/admin/control-center" && method === "PUT") {
+    const auth = await getAuth(req);
+    const body = await req.json().catch(() => ({}));
+    const current = await getPlatformControls();
+    const submitted = body.controls && typeof body.controls === "object" && !Array.isArray(body.controls)
+      ? body.controls as Record<string, unknown> : {};
+    const next = { ...current } as Record<string, unknown>;
+    const booleanKeys = [
+      "depositsEnabled", "withdrawalsEnabled", "giftCodesEnabled",
+      "dailyCheckInEnabled", "registrationBonusEnabled", "commissionsEnabled",
+      "registrationEnabled", "maintenanceMode", "announcementEnabled"
+    ];
+    for (const key of booleanKeys) {
+      if (submitted[key] === undefined) continue;
+      if (typeof submitted[key] !== "boolean") return json({ error: "Invalid control value: " + key }, 400);
+      next[key] = submitted[key];
+    }
+    for (const key of ["vipPlans", "welfarePlans"] as const) {
+      if (submitted[key] === undefined) continue;
+      if (!submitted[key] || typeof submitted[key] !== "object" || Array.isArray(submitted[key])) {
+        return json({ error: "Invalid plan visibility settings." }, 400);
+      }
+      const incoming = submitted[key] as Record<string, unknown>;
+      const ids = key === "vipPlans" ? VIP_PLANS.map((plan) => plan.id) : WELFARE_PLANS.map((plan) => plan.id);
+      const map: Record<string, boolean> = {};
+      for (const id of ids) {
+        const value = incoming[id] === undefined ? (current[key] as Record<string, boolean>)[id] !== false : incoming[id];
+        if (typeof value !== "boolean") return json({ error: "Each plan must be enabled or disabled." }, 400);
+        map[id] = value;
+      }
+      next[key] = map;
+    }
+    for (const key of ["maintenanceMessage", "announcementTitle", "announcementMessage"] as const) {
+      if (submitted[key] === undefined) continue;
+      if (typeof submitted[key] !== "string") return json({ error: "Invalid text field: " + key }, 400);
+      const value = submitted[key].trim();
+      const limit = key === "announcementMessage" || key === "maintenanceMessage" ? 2000 : 120;
+      if (value.length > limit) return json({ error: key + " is too long." }, 400);
+      next[key] = value;
+    }
+
+    const paymentInput = body.paymentSettings && typeof body.paymentSettings === "object" && !Array.isArray(body.paymentSettings)
+      ? body.paymentSettings as Record<string, unknown> : {};
+    const numericColumns: Record<string, string> = {
+      minWithdrawalEtb: "min_withdrawal_etb",
+      minRechargeEtb: "min_recharge_etb",
+      withdrawalFeePercent: "withdrawal_fee_percent",
+      registrationBonusEtb: "registration_bonus_etb",
+      dailyCheckInEtb: "daily_check_in_etb",
+      level1CommissionPercent: "level1_commission_percent",
+      level2CommissionPercent: "level2_commission_percent",
+      level3CommissionPercent: "level3_commission_percent"
+    };
+    const paymentRow: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    const changedFields: string[] = [];
+    for (const [key, column] of Object.entries(numericColumns)) {
+      if (paymentInput[key] === undefined) continue;
+      const value = Number(paymentInput[key]);
+      if (!Number.isFinite(value) || value < 0) return json({ error: "Invalid payment setting: " + key }, 400);
+      if ((key === "minWithdrawalEtb" || key === "minRechargeEtb") && value <= 0) return json({ error: "Minimum amounts must be positive." }, 400);
+      if (key === "withdrawalFeePercent" && value >= 100) return json({ error: "Withdrawal fee must be below 100%." }, 400);
+      if (key.endsWith("CommissionPercent") && value > 100) return json({ error: "Commission percentages must be at most 100%." }, 400);
+      if ((key === "registrationBonusEtb" || key === "dailyCheckInEtb") && value > 100000) return json({ error: "Reward amounts exceed the allowed limit." }, 400);
+      paymentRow[column] = value;
+      changedFields.push(key);
+    }
+    const { error: controlError } = await db.from("admin_control_settings")
+      .update({ controls: next, updated_by: String(auth?.name || adminUsername()), updated_at: new Date().toISOString() })
+      .eq("id", "global");
+    if (controlError) throw controlError;
+    if (Object.keys(paymentRow).length > 1) {
+      const { error: paymentError } = await db.from("payment_settings").update(paymentRow).eq("id", "default");
+      if (paymentError) throw paymentError;
+    }
+    const changedControlKeys = [...booleanKeys, "vipPlans", "welfarePlans", "maintenanceMessage", "announcementTitle", "announcementMessage"]
+      .filter((key) => submitted[key] !== undefined);
+    const detail = [...changedControlKeys, ...changedFields].join("; ") || "No setting changes";
+    const { error: auditError } = await db.from("audit_logs").insert({
+      id: "aud-" + crypto.randomUUID().slice(0, 12),
+      actor: String(auth?.name || adminUsername()),
+      action: "Platform control settings updated",
+      target: "admin_control_settings",
+      details: detail
+    });
+    if (auditError) throw auditError;
+    const controls = await getPlatformControls();
+    const paymentSettings = await getPaymentSettings();
+    return json({
+      ok: true, controls, paymentSettings, vipPlans: VIP_PLANS, welfarePlans: WELFARE_PLANS,
+      permissionCatalog: ADMIN_PERMISSION_CATALOG
+    });
+  }
+
+  if (route === "/admin/staff" && method === "GET") {
+    const { data, error } = await db.from("admin_staff")
+      .select("id,username,permissions,is_active,created_by,created_at,updated_at,last_login_at")
+      .order("created_at", { ascending: true });
+    if (error) throw error;
+    return json({ staff: data || [], total: (data || []).length, maxStaffAdmins: 10, permissionCatalog: ADMIN_PERMISSION_CATALOG });
+  }
+
+  if (route === "/admin/staff" && method === "POST") {
+    const auth = await getAuth(req);
+    const body = await req.json().catch(() => ({}));
+    const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username) || username === adminUsername().toLowerCase()) {
+      return json({ error: "Admin username must be 3–30 characters and use letters, numbers, dot, underscore, or dash." }, 400);
+    }
+    if (password.length < 10 || password.length > 128) return json({ error: "Staff Admin password must be at least 10 characters." }, 400);
+    const permissionsInput = Array.isArray(body.permissions) ? body.permissions : [];
+    const validPermissions = new Set(ADMIN_PERMISSION_CATALOG.map((item) => item.key));
+    const permissions = [...new Set(permissionsInput.filter((value: unknown) => typeof value === "string" && validPermissions.has(value as string)))] as string[];
+    if (!permissions.includes("dashboard.view")) permissions.push("dashboard.view");
+    const { count, error: countError } = await db.from("admin_staff").select("id", { count: "exact", head: true });
+    if (countError) throw countError;
+    if ((count || 0) >= 10) return json({ error: "You can create up to 10 Staff Admin accounts." }, 409);
+    const id = "adm-" + crypto.randomUUID();
+    const { data, error } = await db.from("admin_staff").insert({
+      id, username, password_hash: await hashPassword(password), permissions,
+      is_active: true, created_by: String(auth?.name || adminUsername())
+    }).select("id,username,permissions,is_active,created_by,created_at,updated_at,last_login_at").single();
+    if (error) {
+      if (error.code === "23505") return json({ error: "That Staff Admin username is already in use." }, 409);
+      throw error;
+    }
+    await db.from("audit_logs").insert({
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: String(auth?.name || adminUsername()),
+      action: "Staff Admin created", target: id, details: username + "; " + permissions.join(", ")
+    });
+    return json({ ok: true, staff: data }, 201);
+  }
+
+  const staffUpdateMatch = route.match(/^\/admin\/staff\/([^/]+)$/);
+  if (staffUpdateMatch && method === "PATCH") {
+    const auth = await getAuth(req);
+    const staffId = decodeURIComponent(staffUpdateMatch[1]);
+    const body = await req.json().catch(() => ({}));
+    if (staffId === auth?.userId && body.is_active === false) {
+      return json({ error: "You cannot deactivate the Staff Admin account you are currently using." }, 400);
+    }
+    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.is_active !== undefined) {
+      if (typeof body.is_active !== "boolean") return json({ error: "Invalid account status." }, 400);
+      update.is_active = body.is_active;
+    }
+    if (body.permissions !== undefined) {
+      if (!Array.isArray(body.permissions)) return json({ error: "Permissions must be an array." }, 400);
+      const validPermissions = new Set(ADMIN_PERMISSION_CATALOG.map((item) => item.key));
+      const permissions = [...new Set(body.permissions.filter((value: unknown) => typeof value === "string" && validPermissions.has(value as string)))] as string[];
+      if (!permissions.includes("dashboard.view")) permissions.push("dashboard.view");
+      update.permissions = permissions;
+    }
+    if (body.password !== undefined) {
+      if (typeof body.password !== "string" || body.password.length < 10 || body.password.length > 128) {
+        return json({ error: "Staff Admin password must be at least 10 characters." }, 400);
+      }
+      update.password_hash = await hashPassword(body.password);
+    }
+    if (Object.keys(update).length === 1) return json({ error: "No changes were supplied." }, 400);
+    const { data, error } = await db.from("admin_staff").update(update).eq("id", staffId)
+      .select("id,username,permissions,is_active,created_by,created_at,updated_at,last_login_at").maybeSingle();
+    if (error) throw error;
+    if (!data) return json({ error: "Staff Admin account not found." }, 404);
+    await db.from("audit_logs").insert({
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: String(auth?.name || adminUsername()),
+      action: "Staff Admin updated", target: staffId, details: Object.keys(update).filter((key) => key !== "updated_at").join(", ")
+    });
+    return json({ ok: true, staff: data });
+  }
+
   if (method === "GET" && route === "/admin/notifications") {
     const [notificationsRes, unreadRes] = await Promise.all([
       db.from("admin_notifications")
