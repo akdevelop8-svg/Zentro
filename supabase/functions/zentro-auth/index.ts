@@ -576,14 +576,6 @@ async function getCustomerProfile(userId: string) {
   };
 }
 
-function authSessionIdForRequest(req: Request): string | null {
-  const bearer = req.headers.get("authorization");
-  const token = bearer?.startsWith("Bearer ") ? bearer.slice(7).trim() : parseCookie(req.headers.get("cookie"), SESSION_COOKIE);
-  if (!token) return null;
-  // Session id is verified by the normal auth middleware; this helper only labels a returned session row.
-  return null;
-}
-
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const originalPath = url.pathname;
@@ -2086,6 +2078,8 @@ async function handle(req: Request): Promise<Response> {
     })) });
   }
   if (route === "/admin/transactions/flags" && method === "POST") {
+    const controls = await getPlatformControls();
+    if (controls.transactionReviewFlagsEnabled === false) return json({ error: "Transaction review is disabled by Super Admin." }, 503);
     const body = await req.json().catch(() => ({}));
     const type = ["deposit","withdrawal","wallet"].includes(body.type) ? body.type : "";
     const transactionId = typeof body.transactionId === "string" ? body.transactionId.trim() : "";
@@ -2138,6 +2132,7 @@ async function handle(req: Request): Promise<Response> {
         customers: db.from("users").select("id,name,phone,status,invitation_code,invited_by_code,created_at").eq("role","customer").gte("created_at",fromIso).order("created_at",{ascending:false}),
         commissions: db.from("wallet_transactions").select("id,user_id,amount_etb,reference_id,created_at,details").eq("transaction_type","commission_credit").gte("created_at",fromIso).order("created_at",{ascending:false}),
         "plan-sales": db.from("purchased_plans").select("id,user_id,tier,investment_etb,daily_income_etb,cycle_days,purchased_at").gte("purchased_at",fromIso).order("purchased_at",{ascending:false}),
+        "welfare-sales": db.from("welfare_enrollments").select("id,user_id,plan_name,investment_etb,daily_amount_etb,duration_days,started_at").gte("started_at",fromIso).order("started_at",{ascending:false}),
       };
       if (!exportQueries[kind]) return json({error:"Unsupported report export."},400);
       const {data,error} = await exportQueries[kind];
