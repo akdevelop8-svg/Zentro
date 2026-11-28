@@ -900,7 +900,7 @@ async function handle(req: Request): Promise<Response> {
     if (dailyDepositLimit > 0) {
       const dayStartIso = addisDayStartIso();
       const { data: todayDeposits, error: dailyDepositError } = await db.from("deposit_requests")
-        .select("amount_etb").eq("user_id", auth.userId).gte("created_at", dayStartIso);
+        .select("amount_etb,status").eq("user_id", auth.userId).gte("created_at", dayStartIso).neq("status", "Rejected");
       if (dailyDepositError) throw dailyDepositError;
       const usedToday = (todayDeposits || []).reduce((sum, item) => sum + Number(item.amount_etb || 0), 0);
       if (usedToday + amountEtb > dailyDepositLimit) return json({ error: "This deposit would exceed your daily deposit limit." }, 400);
