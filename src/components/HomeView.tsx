@@ -20,6 +20,9 @@ interface HomeViewProps {
   welfarePlans?: WelfarePlan[];
   walletBalanceEtb: number;
   welfareVaultEtb: number;
+  depositsEnabled?: boolean;
+  withdrawalsEnabled?: boolean;
+  giftCodesEnabled?: boolean;
   onOpenModal: (modal: ActiveModal) => void;
 }
 
@@ -29,10 +32,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
   welfarePlans,
   walletBalanceEtb,
   welfareVaultEtb,
+  depositsEnabled = true,
+  withdrawalsEnabled = true,
+  giftCodesEnabled = true,
   onOpenModal,
 }) => {
-  const activeWelfarePlans =
-    welfarePlans && welfarePlans.length > 0 ? welfarePlans : WELFARE_PLANS;
+  const activeWelfarePlans = welfarePlans ?? WELFARE_PLANS;
   const [slideIndex, setSlideIndex] = useState(0);
   const [planTab, setPlanTab] = useState<'daily' | 'welfare'>('daily');
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
@@ -160,7 +165,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="grid grid-cols-4 gap-2 sm:gap-3">
           <button
             type="button"
-            disabled={!BANK_TRANSFER_FEATURES_ENABLED}
+            disabled={!BANK_TRANSFER_FEATURES_ENABLED || !depositsEnabled}
             onClick={() => onOpenModal({ type: 'recharge' })}
             className="min-h-[64px] rounded-2xl border border-slate-200 bg-white p-2 sm:p-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 transition-colors text-center sm:text-left shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -174,9 +179,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <button
             type="button"
-            disabled={!BANK_TRANSFER_FEATURES_ENABLED}
+            disabled={!BANK_TRANSFER_FEATURES_ENABLED || !withdrawalsEnabled}
             onClick={() => onOpenModal({ type: 'withdraw' })}
-            className="min-h-[64px] rounded-2xl border border-slate-200 bg-white hover:border-blue-600 p-2 sm:p-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 transition-colors cursor-pointer text-center sm:text-left shadow-xs"
+            className="min-h-[64px] rounded-2xl border border-slate-200 bg-white hover:border-blue-600 p-2 sm:p-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 transition-colors cursor-pointer text-center sm:text-left shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="h-8 w-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
               <ArrowUpCircle className="h-4 w-4" />
@@ -188,7 +193,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <button
             type="button"
-            disabled={!GIFT_CODE_FEATURES_ENABLED}
+            disabled={!GIFT_CODE_FEATURES_ENABLED || !giftCodesEnabled}
             onClick={() => onOpenModal({ type: 'giftcode' })}
             className="min-h-[64px] rounded-2xl border border-slate-200 bg-white p-2 sm:p-3 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 transition-colors text-center sm:text-left shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
           >
