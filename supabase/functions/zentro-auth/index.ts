@@ -301,7 +301,18 @@ const DEFAULT_PLATFORM_CONTROLS = {
   maintenanceMessage: "ZENTRO is temporarily undergoing maintenance. Please check back soon.",
   announcementEnabled: false,
   announcementTitle: "ZENTRO Announcement",
-  announcementMessage: ""
+  announcementMessage: "",
+  maintenanceStartAt: null,
+  maintenanceEndAt: null,
+  announcementStartAt: null,
+  announcementEndAt: null,
+  announcementImageFilename: "",
+  dailyDepositLimitEtb: 0,
+  dailyWithdrawalLimitEtb: 0,
+  maxDepositPerTransactionEtb: 0,
+  maxWithdrawalPerTransactionEtb: 0,
+  highValueApprovalThresholdEtb: 0,
+  transactionReviewFlagsEnabled: true
 };
 
 const ADMIN_PERMISSION_CATALOG = [
@@ -401,6 +412,17 @@ async function getPaymentSettings() {
     announcementEnabled: controls.announcementEnabled,
     announcementTitle: controls.announcementTitle,
     announcementMessage: controls.announcementMessage,
+    announcementImageFilename: String(controls.announcementImageFilename || ""),
+    maintenanceStartAt: controls.maintenanceStartAt || null,
+    maintenanceEndAt: controls.maintenanceEndAt || null,
+    announcementStartAt: controls.announcementStartAt || null,
+    announcementEndAt: controls.announcementEndAt || null,
+    dailyDepositLimitEtb: Number(controls.dailyDepositLimitEtb || 0),
+    dailyWithdrawalLimitEtb: Number(controls.dailyWithdrawalLimitEtb || 0),
+    maxDepositPerTransactionEtb: Number(controls.maxDepositPerTransactionEtb || 0),
+    maxWithdrawalPerTransactionEtb: Number(controls.maxWithdrawalPerTransactionEtb || 0),
+    highValueApprovalThresholdEtb: Number(controls.highValueApprovalThresholdEtb || 0),
+    transactionReviewFlagsEnabled: controls.transactionReviewFlagsEnabled !== false,
     enabledVipPlans: controls.vipPlans,
     enabledWelfarePlans: controls.welfarePlans
   };
@@ -1409,7 +1431,6 @@ async function handle(req: Request): Promise<Response> {
       db.from("feedback_messages").select("id,category,subject,message,status,admin_reply,replied_at,created_at").eq("user_id", customerId).order("created_at", { ascending: false }),
       db.from("activities").select("id,action,plan_tier,status,created_at").eq("user_id", customerId).order("created_at", { ascending: false }).limit(50),
       db.from("users").select("id,name,phone,invitation_code,invited_by_code,created_at").eq("role", "customer"),
-      db.from("wallet_transactions").select("id,transaction_type,amount_etb,balance_before_etb,balance_after_etb,reference_id,status,details,created_at").eq("user_id", customerId).order("created_at", { ascending: false }).limit(100),
     ]);
     for (const r of [userRes,depositsRes,withdrawalsRes,plansRes,checkRes,feedbackRes,activitiesRes,membersRes]) if (r.error) throw r.error;
     const { data: walletRows, error: walletError } = await db.from("wallet_transactions")
