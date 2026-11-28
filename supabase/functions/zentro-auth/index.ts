@@ -534,6 +534,7 @@ async function handle(req: Request): Promise<Response> {
     route = "/" + suffixSegments.join("/");
   }
   const method = req.method.toUpperCase();
+  let activeAdminName = adminUsername();
   console.log("ZENTRO_API_ROUTE", JSON.stringify({ method, originalPath, route }));
 
   if (method === "GET" && route === "/payment-settings") {
@@ -933,6 +934,7 @@ async function handle(req: Request): Promise<Response> {
     const auth = await getAuth(req);
     if (!auth) return json({ error: "Administrator authentication required." }, 401);
     if (auth.role !== "admin") return json({ error: "Administrator access required." }, 403);
+    activeAdminName = String(auth.name || adminUsername());
     if (method !== "GET" && !isAllowedAppRequest(req)) {
       return json({ error: "Administrative changes are available only from an approved ZENTRO application domain." }, 403);
     }
@@ -1080,6 +1082,18 @@ async function handle(req: Request): Promise<Response> {
     const validPermissions = new Set(ADMIN_PERMISSION_CATALOG.map((item) => item.key));
     const permissions = [...new Set(permissionsInput.filter((value: unknown) => typeof value === "string" && validPermissions.has(value as string)))] as string[];
     if (!permissions.includes("dashboard.view")) permissions.push("dashboard.view");
+    for (const [manage, view] of [
+      ["customers.manage", "customers.view"],
+      ["deposits.review", "deposits.view"],
+      ["withdrawals.review", "withdrawals.view"],
+      ["feedback.manage", "feedback.view"],
+      ["broadcasts.manage", "broadcasts.view"],
+      ["settings.manage", "settings.view"],
+      ["gift_codes.manage", "gift_codes.view"],
+      ["controls.manage", "controls.view"]
+    ]) {
+      if (permissions.includes(manage) && !permissions.includes(view)) permissions.push(view);
+    }
     const { count, error: countError } = await db.from("admin_staff").select("id", { count: "exact", head: true });
     if (countError) throw countError;
     if ((count || 0) >= 10) return json({ error: "You can create up to 10 Staff Admin accounts." }, 409);
@@ -1117,6 +1131,18 @@ async function handle(req: Request): Promise<Response> {
       const validPermissions = new Set(ADMIN_PERMISSION_CATALOG.map((item) => item.key));
       const permissions = [...new Set(body.permissions.filter((value: unknown) => typeof value === "string" && validPermissions.has(value as string)))] as string[];
       if (!permissions.includes("dashboard.view")) permissions.push("dashboard.view");
+      for (const [manage, view] of [
+        ["customers.manage", "customers.view"],
+        ["deposits.review", "deposits.view"],
+        ["withdrawals.review", "withdrawals.view"],
+        ["feedback.manage", "feedback.view"],
+        ["broadcasts.manage", "broadcasts.view"],
+        ["settings.manage", "settings.view"],
+        ["gift_codes.manage", "gift_codes.view"],
+        ["controls.manage", "controls.view"]
+      ]) {
+        if (permissions.includes(manage) && !permissions.includes(view)) permissions.push(view);
+      }
       update.permissions = permissions;
     }
     if (body.password !== undefined) {
@@ -1304,7 +1330,7 @@ async function handle(req: Request): Promise<Response> {
     if (error) throw error;
     if (!data) return json({ error: "Customer not found." }, 404);
     await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: adminUsername(),
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: activeAdminName,
       action: "Customer status changed", target: customerId, details: String(body.status)
     });
     return json({ ok: true, status: data.status });
@@ -1359,14 +1385,14 @@ async function handle(req: Request): Promise<Response> {
   if (method === "POST" && depositActionMatch) {
     const depositId = decodeURIComponent(depositActionMatch[1]);
     if (depositActionMatch[2] === "approve") {
-      const { error } = await db.rpc("zentro_approve_deposit", { p_deposit_id: depositId, p_admin: adminUsername() });
+      const { error } = await db.rpc("zentro_approve_deposit", { p_deposit_id: depositId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
     }
     const body = await req.json().catch(() => ({}));
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
     if (reason.length < 3 || reason.length > 500) return json({ error: "Enter a rejection reason (3–500 characters)." }, 400);
-    const { error } = await db.rpc("zentro_reject_deposit", { p_deposit_id: depositId, p_admin: adminUsername(), p_reason: reason });
+    const { error } = await db.rpc("zentro_reject_deposit", { p_deposit_id: depositId, p_admin: activeAdminName, p_reason: reason });
     if (error) throw error;
     return json({ ok: true });
   }
@@ -1375,19 +1401,19 @@ async function handle(req: Request): Promise<Response> {
   if (method === "POST" && withdrawalActionMatch) {
     const withdrawalId = decodeURIComponent(withdrawalActionMatch[1]);
     if (withdrawalActionMatch[2] === "approve") {
-      const { error } = await db.rpc("zentro_approve_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: adminUsername() });
+      const { error } = await db.rpc("zentro_approve_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
     }
     if (withdrawalActionMatch[2] === "process") {
-      const { error } = await db.rpc("zentro_process_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: adminUsername() });
+      const { error } = await db.rpc("zentro_process_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: activeAdminName });
       if (error) throw error;
       return json({ ok: true });
     }
     const body = await req.json().catch(() => ({}));
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
     if (reason.length < 3 || reason.length > 500) return json({ error: "Enter a rejection reason (3–500 characters)." }, 400);
-    const { error } = await db.rpc("zentro_reject_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: adminUsername(), p_reason: reason });
+    const { error } = await db.rpc("zentro_reject_withdrawal", { p_withdrawal_id: withdrawalId, p_admin: activeAdminName, p_reason: reason });
     if (error) throw error;
     return json({ ok: true });
   }
@@ -1430,11 +1456,11 @@ async function handle(req: Request): Promise<Response> {
     const { error } = await db.from("gift_codes").insert({
       code, amount_etb: amountEtb, max_redemptions: maxRedemptions,
       redemption_count: 0, status: "Active", expires_at: expiresAt?.toISOString() ?? null,
-      created_by: adminUsername()
+      created_by: activeAdminName
     });
     if (error) throw error;
     const { error: auditError } = await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: adminUsername(),
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: activeAdminName,
       action: "Gift code created", target: code,
       details: amountEtb + " ETB; max redemptions " + maxRedemptions
     });
@@ -1451,7 +1477,7 @@ async function handle(req: Request): Promise<Response> {
     if (error) throw error;
     if (!data) return json({ error: "Active gift code not found." }, 404);
     const { error: auditError } = await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: adminUsername(),
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: activeAdminName,
       action: "Gift code revoked", target: code, details: "Revoked by Admin"
     });
     if (auditError) throw auditError;
@@ -1540,7 +1566,7 @@ async function handle(req: Request): Promise<Response> {
     }
     const id = "bcast-" + crypto.randomUUID().slice(0, 12);
     const { error } = await db.from("broadcast_messages").insert({
-      id, title, message, image_filename: imageFilename, target_user_id: targetUserId, created_by: adminUsername()
+      id, title, message, image_filename: imageFilename, target_user_id: targetUserId, created_by: activeAdminName
     });
     if (error) {
       if (imageFilename) await db.storage.from("zentro-broadcasts").remove([imageFilename]);
@@ -1558,7 +1584,7 @@ async function handle(req: Request): Promise<Response> {
       if (notifyResult.error) throw notifyResult.error;
     }
     const { error: auditError } = await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: adminUsername(),
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: activeAdminName,
       action: "Broadcast created", target: id, details: targetUserId || "all customers"
     });
     if (auditError) throw auditError;
@@ -1662,7 +1688,7 @@ async function handle(req: Request): Promise<Response> {
         return key + "=" + String(value);
       });
     const { error: auditError } = await db.from("audit_logs").insert({
-      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: adminUsername(),
+      id: "aud-" + crypto.randomUUID().slice(0, 12), actor: activeAdminName,
       action: "Payment settings updated", target: "payment_settings",
       details: changedFields.join("; ")
     });
