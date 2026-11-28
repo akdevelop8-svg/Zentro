@@ -154,6 +154,8 @@ export interface PaymentSettings {
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;
+  announcementImageUrl?: string | null;
+  announcementImageFilename?: string | null;
   enabledVipPlans?: Record<string, boolean>;
   enabledWelfarePlans?: Record<string, boolean>;
 }
@@ -386,11 +388,65 @@ export interface AdminCustomerDetailPayload {
   feedback: FeedbackItem[];
   activities: ActivityHistoryEntry[];
   team: TeamMember[];
+  walletTransactions?: AdminWalletTransaction[];
 }
 
 export type CustomerTab = 'home' | 'purchased' | 'team' | 'me';
 
+export interface AdminWalletTransaction {
+  id: string;
+  type: string;
+  amountEtb: number;
+  balanceBeforeEtb: number;
+  balanceAfterEtb: number;
+  referenceId: string;
+  status: string;
+  details?: string | null;
+  createdAt: string;
+}
+
+export interface AdminPlanItem {
+  id: string;
+  type: 'vip' | 'welfare';
+  name: string;
+  tier?: string | null;
+  level?: number | null;
+  label?: string | null;
+  investmentEtb: number;
+  dailyIncomeEtb: number;
+  durationDays: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface AdminTransactionFlag {
+  id: string;
+  type: 'deposit' | 'withdrawal' | 'wallet';
+  transactionId: string;
+  userId: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  note: string;
+  status: 'Open' | 'Under Review' | 'Resolved';
+  createdBy: string;
+  createdAt: string;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+}
+
+export interface AdminSessionItem {
+  id: string;
+  userId: string;
+  username: string;
+  lastLoginAt: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt?: string | null;
+  isActive: boolean;
+  isCurrent: boolean;
+}
+
 export type AdminSection =
+  | 'advanced'
   | 'overview'
   | 'customers'
   | 'deposits'
