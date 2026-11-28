@@ -17,6 +17,7 @@ import { VIP_PLANS, WELFARE_PLANS } from '../utils/zentroLogic';
 
 interface AdminControlCenterProps {
   isSuperAdmin: boolean;
+  canManageControls: boolean;
 }
 
 type ControlPaymentDraft = Pick<
@@ -92,7 +93,7 @@ const SectionHeading: React.FC<{ title: string; description?: string }> = ({ tit
   </div>
 );
 
-export const AdminControlCenter: React.FC<AdminControlCenterProps> = ({ isSuperAdmin }) => {
+export const AdminControlCenter: React.FC<AdminControlCenterProps> = ({ isSuperAdmin, canManageControls }) => {
   const [activeTab, setActiveTab] = useState<'controls' | 'staff'>('controls');
   const [controls, setControls] = useState<AdminControlSettings | null>(null);
   const [payment, setPayment] = useState<ControlPaymentDraft | null>(null);
@@ -303,6 +304,8 @@ export const AdminControlCenter: React.FC<AdminControlCenterProps> = ({ isSuperA
       )}
 
       {(activeTab === 'controls' || !isSuperAdmin) && (
+        <fieldset disabled={!canManageControls} className="min-w-0 space-y-4 disabled:opacity-90">
+        {!canManageControls && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">You have read-only access to these controls. A Super Admin must grant the Platform Control permission to make changes.</p>}
         <div className="space-y-4">
           <div className={panelClass}>
             <SectionHeading title="Website and Access" description="These switches take effect on the server as well as on the customer website." />
@@ -381,6 +384,7 @@ export const AdminControlCenter: React.FC<AdminControlCenterProps> = ({ isSuperA
             </button>
           </div>
         </div>
+        </fieldset>
       )}
 
       {isSuperAdmin && activeTab === 'staff' && (
