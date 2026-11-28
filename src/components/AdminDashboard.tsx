@@ -15,12 +15,14 @@ import {
   Plus,
   Search,
   Send,
+  SlidersHorizontal,
   Trash2,
   Upload,
   Users,
   X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { AdminControlCenter } from './AdminControlCenter';
 import {
   apiAdminApproveDeposit,
   apiAdminApproveWithdrawal,
@@ -77,16 +79,18 @@ const ADMIN_NAV: {
   id: AdminSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  permission: string;
 }[] = [
-  { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
-  { id: 'customers', label: 'Customer Management', icon: Users },
-  { id: 'deposits', label: 'Deposit Requests', icon: ArrowDownCircle },
-  { id: 'withdrawals', label: 'Withdrawal Requests', icon: ArrowUpCircle },
-  { id: 'feedback', label: 'Feedback & Complaints', icon: MessageSquareWarning },
-  { id: 'broadcasts', label: 'Broadcast Messages', icon: Megaphone },
-  { id: 'payment_settings', label: 'Payment Settings', icon: CreditCard },
-  { id: 'rewards', label: 'Gift Codes & Rewards', icon: Gift },
-  { id: 'audit', label: 'Admin Activity / Audit Log', icon: ClipboardList },
+  { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard, permission: 'dashboard.view' },
+  { id: 'customers', label: 'Customer Management', icon: Users, permission: 'customers.view' },
+  { id: 'deposits', label: 'Deposit Requests', icon: ArrowDownCircle, permission: 'deposits.view' },
+  { id: 'withdrawals', label: 'Withdrawal Requests', icon: ArrowUpCircle, permission: 'withdrawals.view' },
+  { id: 'feedback', label: 'Feedback & Complaints', icon: MessageSquareWarning, permission: 'feedback.view' },
+  { id: 'broadcasts', label: 'Broadcast Messages', icon: Megaphone, permission: 'broadcasts.view' },
+  { id: 'payment_settings', label: 'Payment Settings', icon: CreditCard, permission: 'settings.view' },
+  { id: 'rewards', label: 'Gift Codes & Rewards', icon: Gift, permission: 'gift_codes.view' },
+  { id: 'audit', label: 'Admin Activity / Audit Log', icon: ClipboardList, permission: 'audit.view' },
+  { id: 'control_center', label: 'Admin Control Center', icon: SlidersHorizontal, permission: 'controls.view' },
 ];
 
 const ACTIVE_ADMIN_NAV = ADMIN_NAV.filter(({ id }) =>
@@ -98,6 +102,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onLogout,
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
+  const isSuperAdmin = currentUser.adminType === 'super_admin' || currentUser.id === 'admin-1';
+  const canAdminPermission = (permission: string) =>
+    isSuperAdmin || Boolean(currentUser.permissions?.includes(permission));
+  const visibleAdminNav = ACTIVE_ADMIN_NAV.filter(({ permission }) => canAdminPermission(permission));
   const [bannerMsg, setBannerMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
   const [unreadAdminNotificationCount, setUnreadAdminNotificationCount] = useState(0);
@@ -140,6 +148,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [giftCreating, setGiftCreating] = useState(false);
   const [issuedGiftCode, setIssuedGiftCode] = useState<string | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    if (!visibleAdminNav.some((item) => item.id === section)) {
+      setSection(visibleAdminNav[0]?.id ?? 'control_center');
+    }
+  }, [currentUser.id, currentUser.permissions?.join(','), section]);
 
   const showNotice = (ok: boolean, text: string) => {
     setBannerMsg({ ok, text });
@@ -506,7 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ZENTRO Admin Console
               </span>
               <span className="block text-[11px] text-amber-700 font-medium">
-                Role-Based Access · {currentUser.name}
+                {isSuperAdmin ? 'Super Admin' : 'Staff Admin'} · {currentUser.name}
               </span>
             </div>
           </div>
@@ -603,7 +617,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         className="lg:hidden border-b border-slate-200 bg-white px-4 py-2 overflow-x-auto no-scrollbar"
       >
         <div className="flex items-center gap-1.5 min-w-max">
-          {ACTIVE_ADMIN_NAV.map(({ id, label }) => (
+          {visibleAdminNav.map(({ id, label }) => (
             <button
               key={id}
               type="button"
@@ -629,7 +643,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             aria-label="Admin sidebar navigation"
             className="rounded-2xl border border-slate-200 bg-white p-2 space-y-1 sticky top-24"
           >
-            {ACTIVE_ADMIN_NAV.map(({ id, label, icon: Icon }) => {
+            {visibleAdminNav.map(({ id, label, icon: Icon }) => {
               const active = section === id;
               return (
                 <button
@@ -1439,6 +1453,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 })}
               </div>
             </section>
+          )}
+
+          {/* ADDITIVE PLATFORM CONTROLS: existing admin sections remain unchanged. */}
+          {section === 'control_center' && (
+            <AdminControlCenter isSuperAdmin={isSuperAdmin} />
           )}
 
           {/* 7. PAYMENT SETTINGS */}
