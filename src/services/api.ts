@@ -3,6 +3,9 @@ import {
   AdminCustomerSummary,
   AdminOverviewData,
   AdminNotificationItem,
+  AdminControlSettings,
+  AdminPermissionOption,
+  AdminStaffAccount,
   AuditLogEntry,
   AuthSessionUser,
   BankAccountInfo,
@@ -258,6 +261,71 @@ export async function apiSubmitSupport(payload: {
 }): Promise<{ ok: boolean; id: string }> {
   return apiRequest('/support', {
     method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// Admin Control Center and Staff Admin management
+export async function apiAdminGetControlCenter(): Promise<{
+  controls: AdminControlSettings;
+  paymentSettings: PaymentSettings;
+  vipPlans: VipPlan[];
+  welfarePlans: import('../types/zentro').WelfarePlan[];
+  permissionCatalog: AdminPermissionOption[];
+}> {
+  return apiRequest('/admin/control-center');
+}
+
+export async function apiAdminUpdateControlCenter(payload: {
+  controls: AdminControlSettings;
+  paymentSettings: Pick<
+    PaymentSettings,
+    | 'minWithdrawalEtb'
+    | 'minRechargeEtb'
+    | 'withdrawalFeePercent'
+    | 'registrationBonusEtb'
+    | 'dailyCheckInEtb'
+    | 'level1CommissionPercent'
+    | 'level2CommissionPercent'
+    | 'level3CommissionPercent'
+  >;
+}): Promise<{
+  ok: boolean;
+  controls: AdminControlSettings;
+  paymentSettings: PaymentSettings;
+}> {
+  return apiRequest('/admin/control-center', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiAdminStaff(): Promise<{
+  staff: AdminStaffAccount[];
+  total: number;
+  maxStaffAdmins: number;
+  permissionCatalog: AdminPermissionOption[];
+}> {
+  return apiRequest('/admin/staff');
+}
+
+export async function apiAdminCreateStaff(payload: {
+  username: string;
+  password: string;
+  permissions: string[];
+}): Promise<{ ok: boolean; staff: AdminStaffAccount }> {
+  return apiRequest('/admin/staff', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiAdminUpdateStaff(
+  staffId: string,
+  payload: { is_active?: boolean; permissions?: string[]; password?: string }
+): Promise<{ ok: boolean; staff: AdminStaffAccount }> {
+  return apiRequest(`/admin/staff/${encodeURIComponent(staffId)}`, {
+    method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }
