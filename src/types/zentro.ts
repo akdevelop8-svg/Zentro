@@ -20,6 +20,8 @@ export interface AuthSessionUser {
   phone: string;
   role: UserRole;
   termsAccepted?: boolean;
+  adminType?: 'super_admin' | 'staff';
+  permissions?: string[];
 }
 
 export interface CustomerAccount {
@@ -140,6 +142,20 @@ export interface PaymentSettings {
   level3CommissionPercent: number;
   commissionBase: 'none' | 'verified_deposit';
   updatedAt: string;
+  depositsEnabled?: boolean;
+  withdrawalsEnabled?: boolean;
+  giftCodesEnabled?: boolean;
+  dailyCheckInEnabled?: boolean;
+  registrationBonusEnabled?: boolean;
+  commissionsEnabled?: boolean;
+  registrationEnabled?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  announcementEnabled?: boolean;
+  announcementTitle?: string;
+  announcementMessage?: string;
+  vipPlans?: Record<string, boolean>;
+  welfarePlans?: Record<string, boolean>;
 }
 
 export interface DepositRequestItem {
@@ -270,6 +286,39 @@ export interface GiftCodeItem {
   createdAt: string;
 }
 
+export interface AdminControlSettings {
+  vipPlans: Record<string, boolean>;
+  welfarePlans: Record<string, boolean>;
+  depositsEnabled: boolean;
+  withdrawalsEnabled: boolean;
+  giftCodesEnabled: boolean;
+  dailyCheckInEnabled: boolean;
+  registrationBonusEnabled: boolean;
+  commissionsEnabled: boolean;
+  registrationEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  announcementEnabled: boolean;
+  announcementTitle: string;
+  announcementMessage: string;
+}
+
+export interface AdminPermissionOption {
+  key: string;
+  label: string;
+}
+
+export interface AdminStaffAccount {
+  id: string;
+  username: string;
+  permissions: string[];
+  is_active: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
 export interface AdminOverviewData {
   totalCustomers: number;
   activeCustomers: number;
@@ -350,7 +399,8 @@ export type AdminSection =
   | 'broadcasts'
   | 'payment_settings'
   | 'rewards'
-  | 'audit';
+  | 'audit'
+  | 'control_center';
 
 export type ActiveModal =
   | null
