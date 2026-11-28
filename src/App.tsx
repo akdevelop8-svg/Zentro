@@ -245,7 +245,7 @@ export default function App() {
     return (
       <AuthView
         registrationBonusEtb={publicSettings.registrationBonusEnabled === false ? 0 : publicSettings.registrationBonusEtb}
-        registrationEnabled={publicSettings.registrationEnabled !== false}
+        registrationEnabled={publicSettings.registrationEnabled !== false && !publicSettings.maintenanceMode}
         maintenanceMode={publicSettings.maintenanceMode === true}
         maintenanceMessage={publicSettings.maintenanceMessage}
         initialReferralCode={initialReferralCode}
