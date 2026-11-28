@@ -154,8 +154,8 @@ export interface PaymentSettings {
   announcementEnabled?: boolean;
   announcementTitle?: string;
   announcementMessage?: string;
-  vipPlans?: Record<string, boolean>;
-  welfarePlans?: Record<string, boolean>;
+  enabledVipPlans?: Record<string, boolean>;
+  enabledWelfarePlans?: Record<string, boolean>;
 }
 
 export interface DepositRequestItem {
