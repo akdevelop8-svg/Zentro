@@ -36,6 +36,7 @@ import {
 } from '../types/zentro';
 import {
   calculateWithdrawalPreview,
+  canRequestWithdrawal,
   fileToBase64DataUrl,
 } from '../utils/zentroLogic';
 import { RegistrationTermsContent } from './RegistrationTermsView';
@@ -151,6 +152,7 @@ export const CustomerModals: React.FC<CustomerModalsProps> = ({
 
   const selectedDepositMethod =
     enabledDepositMethods.find((m) => m.id === depMethodId) ?? enabledDepositMethods[0];
+  const canWithdraw = canRequestWithdrawal(purchasedCount);
   const wdPreview = calculateWithdrawalPreview(
     Number(wdAmount),
     settings.withdrawalFeePercent
@@ -215,6 +217,10 @@ export const CustomerModals: React.FC<CustomerModalsProps> = ({
 
   const handleWithdrawalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWithdraw) {
+      setWdError('Purchase at least one Daily VIP or Welfare plan before requesting a withdrawal.');
+      return;
+    }
     setWdError(null);
     setWdLoading(true);
     try {
@@ -507,6 +513,26 @@ export const CustomerModals: React.FC<CustomerModalsProps> = ({
                     Done
                   </button>
                 </div>
+              ) : !canWithdraw ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center space-y-3">
+                  <Lock className="h-8 w-8 text-amber-700 mx-auto" />
+                  <h3 className="font-display text-base font-bold text-slate-950">
+                    Plan Purchase Required
+                  </h3>
+                  <p className="text-xs leading-relaxed text-slate-700">
+                    To withdraw money, you must first purchase at least one plan. A Daily VIP plan or a Welfare plan both qualify.
+                  </p>
+                  <p className="text-[11px] font-semibold text-amber-900">
+                    Your purchased plans: 0
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[42px] px-5 rounded-xl bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Got it
+                  </button>
+                </div>
               ) : enabledWithdrawalMethods.length === 0 ? (
                 <p className="text-xs text-red-700">No withdrawal bank methods are currently enabled by Admin.</p>
               ) : (
@@ -524,12 +550,8 @@ export const CustomerModals: React.FC<CustomerModalsProps> = ({
                         {settings.withdrawalScheduleNote}
                       </p>
                     )}
-                    <p
-                      className={`text-[11px] font-semibold ${
-                        'text-emerald-700'
-                      }`}
-                    >
-                      Bank withdrawal is available from your wallet balance; no plan purchase is required.
+                    <p className="text-[11px] font-semibold text-emerald-700">
+                      Plan requirement met: {purchasedCount} purchased plan{purchasedCount === 1 ? '' : 's'}.
                     </p>
                     {currentUser.bankAccount ? (
                       <p className="text-[11px] text-blue-900 font-medium">
