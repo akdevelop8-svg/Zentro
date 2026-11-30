@@ -129,6 +129,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequestItem[]>([]);
   const [withdrawalFilter, setWithdrawalFilter] = useState<'All' | 'Pending' | 'Approved' | 'Processed' | 'Rejected'>('All');
+  const [withdrawalAction, setWithdrawalAction] = useState<{ id: string; action: 'approve' | 'process' } | null>(null);
   const [rejectWdTarget, setRejectWdTarget] = useState<WithdrawalRequestItem | null>(null);
   const [rejectWdReason, setRejectWdReason] = useState('');
 
@@ -296,25 +297,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Withdrawal handlers
   const handleApproveWithdrawal = async (wd: WithdrawalRequestItem) => {
-    if (!canAdminPermission('withdrawals.review')) return;
+    if (!canAdminPermission('withdrawals.review') || withdrawalAction) return;
+    setWithdrawalAction({ id: wd.id, action: 'approve' });
     try {
       await apiAdminApproveWithdrawal(wd.id);
-      showNotice(true, 'Withdrawal approved.');
+      showNotice(true, 'Withdrawal approved. Send the bank payout manually, then confirm it as processed.');
       await loadAllAdminData();
     } catch (err) {
       showNotice(false, (err as Error).message);
+    } finally {
+      setWithdrawalAction(null);
     }
   };
 
   const handleProcessWithdrawal = async (wd: WithdrawalRequestItem) => {
-    if (!canAdminPermission('withdrawals.review')) return;
-    if (!window.confirm(`Confirm ${wd.netAmountEtb.toLocaleString()} ETB has already been sent to ${wd.customerAccountName} (${wd.customerAccountNumber})? This marks the payout completed.`)) return;
+    if (!canAdminPermission('withdrawals.review') || withdrawalAction || wd.status !== 'Approved') return;
+    if (!window.confirm(`Confirm ${wd.netAmountEtb.toLocaleString()} ETB has already been sent to ${wd.customerAccountName} (${wd.customerAccountNumber})? This records the completed bank payout; it does not transfer money.`)) return;
+    setWithdrawalAction({ id: wd.id, action: 'process' });
     try {
       await apiAdminProcessWithdrawal(wd.id);
-      showNotice(true, 'Withdrawal marked as processed.');
+      showNotice(true, 'Bank payout confirmed. Withdrawal marked as processed.');
       await loadAllAdminData();
     } catch (err) {
       showNotice(false, (err as Error).message);
+    } finally {
+      setWithdrawalAction(null);
     }
   };
 
@@ -1064,7 +1071,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Withdrawal Requests
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-600">
-                    Review payout accounts. Approve first, send the bank transfer manually, then confirm payment here.
+                    Workflow: Pending → Approve → send the bank transfer manually → Confirm payout sent. Confirmation records a transfer already made; it does not move money automatically.
                   </p>
                 </div>
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100">
@@ -1152,19 +1159,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {wd.status === 'Pending' && (
                             <button
                               type="button"
+                              disabled={Boolean(withdrawalAction)}
                               onClick={() => handleApproveWithdrawal(wd)}
-                              className="min-h-[38px] px-4 rounded-xl border border-blue-700 bg-white hover:bg-blue-50 text-blue-800 text-xs font-semibold cursor-pointer"
+                              className="min-h-[38px] px-4 rounded-xl border border-blue-700 bg-white hover:bg-blue-50 text-blue-800 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              Approve
+                              {withdrawalAction?.id === wd.id && withdrawalAction.action === 'approve' ? 'Approving…' : 'Approve'}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleProcessWithdrawal(wd)}
-                            className="min-h-[38px] px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Mark Processed / Completed
-                          </button>
+                          {wd.status === 'Approved' && (
+                            <button
+                              type="button"
+                              disabled={Boolean(withdrawalAction)}
+                              onClick={() => handleProcessWithdrawal(wd)}
+                              className="min-h-[38px] px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {withdrawalAction?.id === wd.id && withdrawalAction.action === 'process' ? 'Confirming…' : 'Confirm Payout Sent'}
+                            </button>
+                          )}
                           {wd.status === 'Pending' && (
                             <button
                               type="button"
